@@ -53,6 +53,12 @@ export default function ServiceDetail() {
     refetchInterval: 5000,
     enabled: !!id && tab === 'logs',
   })
+  const provisionLogs = useQuery({
+    queryKey: ['service-provision-logs', id],
+    queryFn: () => api.addonLogs(id, 300),
+    refetchInterval: query.data?.service.status === 'provisioning' ? 3000 : 8000,
+    enabled: !!id && tab === 'logs',
+  })
   const backups = useQuery({
     queryKey: ['service-backups', id],
     queryFn: () => api.serviceBackups(id),
@@ -274,18 +280,33 @@ export default function ServiceDetail() {
         ) : null}
 
         {tab === 'logs' ? (
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
-              <div className="text-[10px] font-medium tracking-widest text-zinc-500 uppercase">Service logs</div>
-              <span className="text-[10px] text-zinc-600">
-                {logs.data?.logs ? `${logs.data.logs.split('\n').length} lines` : '0 lines'}
-                {logs.data?.truncated ? ' · truncated' : ''}
-              </span>
-            </div>
-            <pre className="mt-2 max-h-[65vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-zinc-300 ring-1 ring-zinc-800">
-              {logs.data?.logs || 'no log output yet'}
-            </pre>
-          </Card>
+          <div className="space-y-4">
+            <Card className="p-4">
+              <div className="flex items-center justify-between">
+                <div className="text-[10px] font-medium tracking-widest text-zinc-500 uppercase">Provisioning logs</div>
+                <span className="text-[10px] text-zinc-600">
+                  {provisionLogs.data?.logs?.length ?? 0} lines
+                </span>
+              </div>
+              <pre className="mt-2 max-h-[40vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-zinc-300 ring-1 ring-zinc-800">
+                {provisionLogs.data?.logs?.length
+                  ? provisionLogs.data.logs.map((l) => `[${time(l.ts)}] ${l.line}`).join('\n')
+                  : 'no provisioning output yet'}
+              </pre>
+            </Card>
+            <Card className="p-4">
+              <div className="flex items-center justify-between">
+                <div className="text-[10px] font-medium tracking-widest text-zinc-500 uppercase">Service runtime logs</div>
+                <span className="text-[10px] text-zinc-600">
+                  {logs.data?.logs ? `${logs.data.logs.split('\n').length} lines` : '0 lines'}
+                  {logs.data?.truncated ? ' · truncated' : ''}
+                </span>
+              </div>
+              <pre className="mt-2 max-h-[50vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-zinc-300 ring-1 ring-zinc-800">
+                {logs.data?.logs || 'no runtime output yet'}
+              </pre>
+            </Card>
+          </div>
         ) : null}
 
         {tab === 'backups' ? (
