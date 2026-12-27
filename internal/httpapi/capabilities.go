@@ -78,6 +78,17 @@ func serverCanInstallEngine(srv model.Server, engineID string) bool {
 				return false
 			}
 		}
+		// Static/WASM services are downloaded by curl and served directly by
+		// the agent — no package manager or container runtime required.
+		if e.Runtime == "static" {
+			return serverHasUserland(srv)
+		}
+		// Container-backed services require an OCI runtime (ruri/rurima,
+		// udocker, docker or podman) reported in server capabilities.
+		if e.Runtime == "container" {
+			rt, _ := srv.Caps["containerRuntime"].(string)
+			return rt != ""
+		}
 		// Engines with their own installer (a static arm64 download into
 		// $PHLEET_STATE_DIR/bin) only need curl/tar, not a package manager.
 		if e.Install != nil {

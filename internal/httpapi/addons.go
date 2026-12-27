@@ -727,6 +727,11 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 			apiErr(w, 409, noUserlandError(srv, fmt.Sprintf("%s cannot be installed there", eng.Name)))
 			return
 		}
+		if eng.Runtime == "container" {
+			apiErr(w, 409, fmt.Errorf("%s has no container runtime installed for %s; install rurima+ruri (rooted phone), proot+udocker (non-root Termux), or docker/podman (Linux)",
+				serverLabel(srv), eng.Name))
+			return
+		}
 		pkg := eng.AptPackage
 		if pkg == "" {
 			pkg = eng.Package
