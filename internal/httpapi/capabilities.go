@@ -95,6 +95,9 @@ func serverCanInstallEngine(srv model.Server, engineID string) bool {
 			if root, _ := capBool(srv.Caps, "root"); root {
 				return true
 			}
+			if ruriHelper, _ := capBool(srv.Caps, "ruriHelper"); ruriHelper {
+				return true
+			}
 			if pkgOK, _ := capBool(srv.Caps, "pkgInstall"); pkgOK {
 				return true
 			}

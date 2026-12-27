@@ -977,7 +977,9 @@ func probeCaps() map[string]any {
 			(found["git"] && (found["node"] || found["python3"] || found["go"]))
 	}
 	return map[string]any{
-		"root":            os.Geteuid() == 0,
+		"root":             os.Geteuid() == 0,
+		"deviceRoot":       detectDeviceRoot(),
+		"ruriHelper":       ruridSocketAvailable(),
 		"termux":          termux,
 		"userland":        userland,
 		"android":         android,

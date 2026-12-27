@@ -29,6 +29,22 @@ func (m *multiFlag) Set(v string) error {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "rurid":
+			if err := agent.RunRurid(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				os.Exit(1)
+			}
+			return
+		case "ruri-client":
+			if err := agent.RunRuriClient(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				os.Exit(1)
+			}
+			return
+		}
+	}
 	server := flag.String("server", env("PHLEET_URL", ""), "control plane URL, e.g. https://fleet.example.com")
 	token := flag.String("token", "", "agent token (deprecated: visible in process args; prefer -token-file)")
 	tokenFile := flag.String("token-file", env("PHLEET_TOKEN_FILE", ""), "file containing the agent token")

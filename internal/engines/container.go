@@ -161,6 +161,11 @@ if [ "$(id -u)" = "0" ] && command -v rurima >/dev/null 2>&1 && command -v ruri 
   rm -rf "$ROOTFS"
   rurima pull -d -a "$ARCH" "$IMAGE" "$ROOTFS"
   mkdir -p "$ROOTFS"%[4]s
+  if [ "%[7]d" = "80" ] && [ -f "$ROOTFS/etc/nginx/conf.d/default.conf" ]; then
+    sed -i 's/listen[[:space:]]\+80;/listen 127.0.0.1:%[6]d;/g' "$ROOTFS/etc/nginx/conf.d/default.conf"
+  fi
+elif [ -S "${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}" ] && command -v phleet-agent >/dev/null 2>&1; then
+  phleet-agent ruri-client pull --image "$IMAGE" --rootfs "$ROOTFS" --data "$HOST_DATA" --mount %[4]s --arch "$ARCH" --port %[6]d --cport %[7]d
 elif command -v udocker >/dev/null 2>&1; then
   if command -v proot >/dev/null 2>&1; then
     export UDOCKER_USE_PROOT_EXECUTABLE="$(command -v proot)"
@@ -180,7 +185,7 @@ else
   echo "  Standard Linux host:    install docker or podman"
   exit 1
 fi
-`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(p.DataDir))
+`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(p.DataDir), port(p), c.ContainerPort)
 }
 
 // containerRunScript runs a previously pulled OCI container in the foreground
@@ -209,10 +214,11 @@ func containerRunScript(c *svccatalog.ContainerSpec, p Params) string {
 	}
 	sort.Strings(keys)
 
-	var ruriEnv, udockerEnv, dockerEnv strings.Builder
+	var ruriEnv, ruriClientEnv, udockerEnv, dockerEnv strings.Builder
 	for _, k := range keys {
 		v := envMap[k]
 		fmt.Fprintf(&ruriEnv, " -e %s %s", shq(k), shq(v))
+		fmt.Fprintf(&ruriClientEnv, " --env %s", shq(k+"="+v))
 		fmt.Fprintf(&udockerEnv, " --env=%s", shq(k+"="+v))
 		fmt.Fprintf(&dockerEnv, " -e %s", shq(k+"="+v))
 	}
@@ -235,7 +241,13 @@ MOUNT=%[4]s
 NAME="phleet-$(basename %[5]s)"
 mkdir -p "$HOST_DATA"
 if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && [ -d "$ROOTFS" ]; then
+  if [ "%[11]d" = "80" ] && [ -f "$ROOTFS/etc/nginx/conf.d/default.conf" ]; then
+    sed -i 's/listen[[:space:]]\+80;/listen 127.0.0.1:%[10]d;/g' "$ROOTFS/etc/nginx/conf.d/default.conf"
+  fi
   exec ruri -m "$HOST_DATA" "$MOUNT"%[6]s "$ROOTFS"%[9]s
+fi
+if [ -S "${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}" ] && command -v phleet-agent >/dev/null 2>&1; then
+  exec phleet-agent ruri-client run --rootfs "$ROOTFS" --data "$HOST_DATA" --mount "$MOUNT" --port %[10]d --cport %[11]d%[12]s%[9]s
 fi
 if command -v udocker >/dev/null 2>&1; then
   # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.
@@ -263,5 +275,5 @@ echo "no container runtime found (need ruri/rurima, udocker, docker or podman)"
 exit 1
 `, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(p.DataDir),
 		ruriEnv.String(), udockerEnv.String(), dockerEnv.String(), cmdArgs.String(),
-		port(p), cPort)
+		port(p), cPort, ruriClientEnv.String())
 }
