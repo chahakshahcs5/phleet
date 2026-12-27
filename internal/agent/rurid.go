@@ -172,6 +172,7 @@ func RunRurid(args []string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("rurid must run as root")
 	}
+	_ = os.Chdir("/")
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	if err := os.MkdirAll(filepath.Dir(*sock), 0o755); err != nil {
 		return err
@@ -258,6 +259,7 @@ func RunRurid(args []string) error {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		flusher, _ := w.(http.Flusher)
 		cmd := exec.CommandContext(r.Context(), rurimaBin, "pull", "-d", "-a", req.Arch, req.Image, rootfs)
+		cmd.Dir = "/"
 		log.Info("rurid pull", "image", req.Image, "rootfs", rootfs, "arch", req.Arch)
 		if err := streamCmdToWriter(cmd, w, flusher); err != nil {
 			_, _ = fmt.Fprintf(w, "\nPHLEET_RURID_EXIT=1 %s\n", err.Error())
@@ -355,6 +357,7 @@ func RunRurid(args []string) error {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		flusher, _ := w.(http.Flusher)
 		cmd := exec.CommandContext(r.Context(), ruriBin, ruriArgs...)
+		cmd.Dir = "/"
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error {
 			if cmd.Process != nil {

@@ -206,8 +206,12 @@ EOF
     sleep 2
   fi
   pkill -f "$HOME/.phleet/bin/phleet-agent" 2>/dev/null || true
-  sleep 1
-  if sv up phleet-agent 2>/dev/null; then
+  i=0
+  while [ ! -e "$SVDIR/phleet-agent/supervise/ok" ] && [ "$i" -lt 8 ]; do
+    sleep 1
+    i=$((i + 1))
+  done
+  if sv up "$SVDIR/phleet-agent" 2>/dev/null; then
     say "started as a runit service (sv status phleet-agent)"
   else
     warn "could not start the service now; open a new Termux session and run: sv up phleet-agent"
