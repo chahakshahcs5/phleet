@@ -1,6 +1,8 @@
 # build output
 /dist/
 /.tmp/
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
 
 # go
 *.db

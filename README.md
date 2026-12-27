@@ -5,7 +5,7 @@ phones running Termux into a small private cloud: deploy projects to them, run d
 next to those projects, and manage the whole fleet from one panel.
 
 ```
-Internet ──▶ Cloudflare ──▶ cloudflared (Windows) ──▶ phleetd ──▶ fleet-agent (Termux) ──▶ your apps
+Internet ──▶ Cloudflare ──▶ cloudflared (Windows) ──▶ phleetd ──▶ phleet-agent (Termux) ──▶ your apps
 ```
 
 Phones **never accept inbound connections**. Each agent dials out over TLS to the control plane, and every dashboard action, terminal keystroke, deploy log and HTTP request travels back over that connection. Cloudflare Tunnel publishes the panel and your projects without opening a single port.
@@ -781,3 +781,7 @@ surface.
 2. **Observability** — live log streaming, per-app CPU/RAM and request logs.
 3. **Delivery** — preview environments per branch.
 4. **Operations** — batch fleet commands, phone retire/wipe, audit export, per-project RBAC, SSO.
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

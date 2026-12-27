@@ -41,7 +41,7 @@ untrusted code.
               ┌─────────────────────┴─────────────────────┐
               ▼                                           ▼
       ┌───────────────┐                           ┌───────────────┐
-      │ fleet-agent   │  …                        │ fleet-agent   │
+      │ phleet-agent  │  …                        │ phleet-agent  │
       │ Termux/arm64  │                           │ Termux/arm64  │
       └───────┬───────┘                           └───────┬───────┘
           apps :41xx                                  apps :41xx
