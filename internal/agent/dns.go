@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,11 +19,40 @@ import (
 type dohServer struct {
 	endpoint string
 	dialAddr string
+	client   *http.Client
 }
 
 var defaultDoHServers = []dohServer{
 	{endpoint: "https://1.1.1.1/dns-query", dialAddr: "1.1.1.1:443"},
 	{endpoint: "https://dns.google/resolve", dialAddr: "8.8.8.8:443"},
+}
+
+var (
+	dohClientsMu sync.Mutex
+	dohClients   = map[string]*http.Client{}
+	dohCfgOnce   sync.Once
+	dohCfgCached []dohServer
+)
+
+func dohClientFor(dialAddr string) *http.Client {
+	dohClientsMu.Lock()
+	defer dohClientsMu.Unlock()
+	if c, ok := dohClients[dialAddr]; ok {
+		return c
+	}
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			d := net.Dialer{Timeout: 5 * time.Second}
+			return d.DialContext(ctx, "tcp", dialAddr)
+		},
+		TLSHandshakeTimeout: 6 * time.Second,
+		IdleConnTimeout:     60 * time.Second,
+		MaxIdleConnsPerHost: 2,
+		ForceAttemptHTTP2:   true,
+	}
+	c := &http.Client{Transport: tr, Timeout: 8 * time.Second}
+	dohClients[dialAddr] = c
+	return c
 }
 
 // configuredDoHServers reads optional comma-separated entries from
@@ -59,6 +89,13 @@ func configuredDoHServers() []dohServer {
 		return defaultDoHServers
 	}
 	return out
+}
+
+func getDoHServers() []dohServer {
+	dohCfgOnce.Do(func() {
+		dohCfgCached = configuredDoHServers()
+	})
+	return dohCfgCached
 }
 
 var dnsDebug = os.Getenv("PHLEET_DNS_DEBUG") != ""
@@ -134,7 +171,7 @@ func (d *dohDialer) lookup(ctx context.Context, host string) []net.IP {
 	}
 	d.mu.Unlock()
 
-	servers := configuredDoHServers()
+	servers := getDoHServers()
 	var ips []net.IP
 	for _, qtype := range []string{"A", "AAAA"} {
 		for _, srv := range servers {
@@ -148,31 +185,29 @@ func (d *dohDialer) lookup(ctx context.Context, host string) []net.IP {
 		}
 	}
 	dnsLogf("lookup %s -> %v", host, ips)
+	now := time.Now()
+	d.mu.Lock()
+	if len(d.cache) > 512 {
+		for k, e := range d.cache {
+			if now.After(e.exp) {
+				delete(d.cache, k)
+			}
+		}
+	}
 	if len(ips) > 0 {
-		d.mu.Lock()
-		d.cache[host] = cacheEntry{ips: ips, exp: time.Now().Add(5 * time.Minute)}
-		d.mu.Unlock()
+		d.cache[host] = cacheEntry{ips: ips, exp: now.Add(5 * time.Minute)}
 	} else {
 		// Do not repeat three slow DoH queries on every reconnect attempt.
-		d.mu.Lock()
-		d.cache[host] = cacheEntry{exp: time.Now().Add(30 * time.Second)}
-		d.mu.Unlock()
+		d.cache[host] = cacheEntry{exp: now.Add(30 * time.Second)}
 	}
+	d.mu.Unlock()
 	return ips
 }
 
 func dohQuery(parent context.Context, endpoint, dialAddr, host, qtype string) []net.IP {
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
-	tr := &http.Transport{
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			d := net.Dialer{Timeout: 5 * time.Second}
-			return d.DialContext(ctx, "tcp", dialAddr)
-		},
-		TLSHandshakeTimeout: 6 * time.Second,
-		ForceAttemptHTTP2:   true,
-	}
-	client := &http.Client{Transport: tr, Timeout: 8 * time.Second}
+	client := dohClientFor(dialAddr)
 	u := endpoint + "?name=" + url.QueryEscape(host) + "&type=" + url.QueryEscape(qtype)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -196,7 +231,7 @@ func dohQuery(parent context.Context, endpoint, dialAddr, host, qtype string) []
 			Data string `json:"data"`
 		} `json:"Answer"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || body.Status != 0 {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil || body.Status != 0 {
 		dnsLogf("%s: decode status=%d err=%v", endpoint, body.Status, err)
 		return nil
 	}

@@ -126,9 +126,14 @@ func (s *Server) handleGithubWebhook(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 409, err)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	const maxWebhookBody = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxWebhookBody+1))
 	if err != nil {
 		apiErr(w, 400, err)
+		return
+	}
+	if len(body) > maxWebhookBody {
+		apiErr(w, http.StatusRequestEntityTooLarge, errors.New("webhook payload exceeds 1 MB"))
 		return
 	}
 	got := strings.TrimSpace(r.Header.Get("X-Hub-Signature-256"))
@@ -148,7 +153,7 @@ func (s *Server) handleGithubWebhook(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 400, err)
 		return
 	}
-	if payload.Deleted || payload.After == "" {
+	if payload.Deleted || payload.After == "" || strings.Trim(payload.After, "0") == "" {
 		writeJSON(w, 202, map[string]any{"ok": true, "ignored": "branch deleted"})
 		return
 	}
@@ -184,9 +189,14 @@ func (s *Server) handleGitlabWebhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 202, map[string]any{"ok": true, "ignored": "not a push event"})
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	const maxWebhookBody = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxWebhookBody+1))
 	if err != nil {
 		apiErr(w, 400, err)
+		return
+	}
+	if len(body) > maxWebhookBody {
+		apiErr(w, http.StatusRequestEntityTooLarge, errors.New("webhook payload exceeds 1 MB"))
 		return
 	}
 	var payload gitlabPush

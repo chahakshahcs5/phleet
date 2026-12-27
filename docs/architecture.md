@@ -378,7 +378,7 @@ An evaluator runs every 30 seconds against servers, placements and the latest de
 |---|---|---|
 | offline | 120 s without heartbeat | critical |
 | high temp | ≥ 60 °C (+10 = critical) | warning/critical |
-| low battery | ≤ 15 %, not charging | warning |
+| low battery | < 20 %, not charging | warning |
 | disk full | ≥ 90 % used (≥ 95 = critical) | warning/critical |
 | app crashed | placement status `crashed` | warning |
 | addon failed | addon status `failed` or `crashed` | critical |
@@ -531,6 +531,5 @@ Known gaps (acceptable for a personal fleet, not for a team): the enrollment tok
 ## 13. Roadmap
 
 1. Data: bucket mirroring; enforced per-addon quotas; active health probes for hung processes.
-2. Observability: live log streaming, per-app metrics and request logs.
-3. Delivery: preview environments per branch; audit export, per-project RBAC and OIDC.
-4. Fleet: batch commands, phone retire/wipe, upgrade rollout; mobile-friendly panel polish.
+2. Delivery: preview environments per branch; per-project RBAC and OIDC.
+3. Fleet: phone wipe automation polish, rolling upgrade rollout; mobile-friendly panel polish.

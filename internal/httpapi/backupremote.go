@@ -92,6 +92,10 @@ func (s *Server) handlePutBackupRemote(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 400, errors.New("rclone executable must be named rclone (or rclone.exe)"))
 		return
 	}
+	if cfg.Target != "" && strings.HasPrefix(cfg.Target, "-") {
+		apiErr(w, 400, errors.New("rclone target cannot start with '-'"))
+		return
+	}
 	if cfg.Enabled && cfg.Target == "" {
 		apiErr(w, 400, errors.New("an rclone target is required when off-site backups are enabled"))
 		return
@@ -194,6 +198,13 @@ func runRclone(ctx context.Context, cfg model.BackupRemoteConfig, args ...string
 	path := cfg.RclonePath
 	if path == "" || !validRclonePath(path) {
 		path = "rclone"
+	}
+	// Terminate flag parsing before positional source/target paths.
+	if len(args) > 1 {
+		safe := make([]string, 0, len(args)+1)
+		safe = append(safe, args[0], "--")
+		safe = append(safe, args[1:]...)
+		args = safe
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	out, err := cmd.CombinedOutput()
@@ -409,12 +420,14 @@ func (s *Server) startDrill(a model.Addon, b model.Backup, trigger string) (mode
 		}
 		_ = s.st.FinishDrill(d.ID, status, detail)
 		_ = s.st.AddEvent("system", "backup.drill."+status, a.ID, detail)
+		s.drillMu.Lock()
 		cfg := s.loadBackupDrill()
 		if status == "failed" || cfg.LastStatus != "failed" {
 			cfg.LastStatus = status
 			cfg.LastDetail = detail
 			_ = s.saveBackupDrill(cfg)
 		}
+		s.drillMu.Unlock()
 	}()
 	return d, true
 }

@@ -152,13 +152,15 @@ EOF
 chmod 600 "$HOME/.phleet/agent.env"
 # Keep the token in a file, not in the agent's argv. Deployed apps share this
 # Unix user, so this is defence in depth rather than perfect isolation.
-printf '%s\n' "$TOKEN" > "$HOME/.phleet/agent.token"
-chmod 600 "$HOME/.phleet/agent.token"
+# Preserve an already-enrolled per-device token on re-bootstrap.
+if [ ! -s "$HOME/.phleet/agent.token" ]; then
+  printf '%s\n' "$TOKEN" > "$HOME/.phleet/agent.token"
+  chmod 600 "$HOME/.phleet/agent.token"
+fi
 # Pin the signed-update key. Existing installs keep their old key so a
 # compromised control plane cannot silently change the update trust root.
 if [ ! -s "$HOME/.phleet/update.pub" ]; then
-  curl -fsSL -H "Authorization: Bearer $TOKEN" \
-    "$SERVER/download/update.pub" -o "$HOME/.phleet/update.pub" 2>/dev/null || true
+  curl -fsSL "$SERVER/download/update.pub" -o "$HOME/.phleet/update.pub" 2>/dev/null || true
   [ -s "$HOME/.phleet/update.pub" ] && chmod 644 "$HOME/.phleet/update.pub"
 fi
 

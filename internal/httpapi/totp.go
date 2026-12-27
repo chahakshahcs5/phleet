@@ -130,11 +130,33 @@ func (s *Server) handleSetupTOTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleEnableTOTP(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Code string `json:"code"`
+		Code        string `json:"code"`
+		CurrentCode string `json:"currentCode"`
 	}
 	if err := readJSON(r, &body, 16<<10); err != nil {
 		apiErr(w, 400, err)
 		return
+	}
+	if u, ok := s.currentUser(r); ok && u.TOTPSecret != "" {
+		ok, err := s.validateUserTOTP(u, body.CurrentCode)
+		if err != nil {
+			apiErr(w, 500, err)
+			return
+		}
+		if !ok {
+			apiErr(w, 401, errors.New("current 2FA code is required to replace 2FA"))
+			return
+		}
+	} else if !ok && s.totpEnabled() {
+		ok, err := s.validateTOTP(body.CurrentCode)
+		if err != nil {
+			apiErr(w, 500, err)
+			return
+		}
+		if !ok {
+			apiErr(w, 401, errors.New("current 2FA code is required to replace 2FA"))
+			return
+		}
 	}
 	var pending string
 	if u, ok := s.currentUser(r); ok {
@@ -185,12 +207,50 @@ func (s *Server) handleEnableTOTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDisableTOTP(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Code string `json:"code"`
+	}
+	if r.ContentLength != 0 && r.Body != nil {
+		if err := readJSON(r, &body, 16<<10); err != nil {
+			apiErr(w, 400, err)
+			return
+		}
+	}
 	if u, ok := s.currentUser(r); ok {
+		if u.TOTPSecret != "" {
+			ok, err := s.validateUserTOTP(u, body.Code)
+			if err != nil {
+				apiErr(w, 500, err)
+				return
+			}
+			if !ok {
+				apiErr(w, 401, errors.New("valid 2FA code is required to disable 2FA"))
+				return
+			}
+			// Re-read after validateUserTOTP updated TOTPLastStep.
+			if fresh, err := s.st.GetUser(u.ID); err == nil {
+				u = fresh
+			}
+		}
 		u.TOTPSecret = ""
 		u.TOTPPending = ""
 		u.TOTPLastStep = 0
-		_ = s.st.UpdateUser(u)
+		if err := s.st.UpdateUser(u); err != nil {
+			apiErr(w, 500, err)
+			return
+		}
 	} else {
+		if s.totpEnabled() {
+			ok, err := s.validateTOTP(body.Code)
+			if err != nil {
+				apiErr(w, 500, err)
+				return
+			}
+			if !ok {
+				apiErr(w, 401, errors.New("valid 2FA code is required to disable 2FA"))
+				return
+			}
+		}
 		_ = s.st.DeleteSetting(settingTOTPSecret)
 		_ = s.st.DeleteSetting(settingTOTPPending)
 		_ = s.st.DeleteSetting(settingTOTPLastStep)

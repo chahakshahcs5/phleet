@@ -171,9 +171,17 @@ func (a *Agent) serviceRoot() string {
 // an engine at an arbitrary directory.
 func (a *Agent) addonDir(dir string) (string, error) {
 	clean := filepath.Clean(dir)
+	resolved, err := evalExisting(clean)
+	if err != nil {
+		return "", err
+	}
 	for _, root := range []string{a.addonRoot(), a.serviceRoot()} {
-		if clean == root || strings.HasPrefix(clean, root+string(os.PathSeparator)) {
-			return clean, nil
+		rRoot, rerr := evalExisting(root)
+		if rerr != nil {
+			rRoot = root
+		}
+		if resolved == rRoot || strings.HasPrefix(resolved, rRoot+string(os.PathSeparator)) {
+			return resolved, nil
 		}
 	}
 	return "", fmt.Errorf("workload data directory %q is outside %s or %s", dir, a.addonRoot(), a.serviceRoot())
@@ -565,6 +573,10 @@ func (a *Agent) handleAddonBackup(req agentproto.AddonBackupRequest, emit func(a
 		emit(agentproto.AddonEvent{AddonID: req.AddonID, BackupID: req.BackupID, Phase: "status", Status: "backup_failed", Error: eng.Name + " has no persistent data to back up"})
 		return
 	}
+	if !taskIDRe.MatchString(req.BackupID) {
+		emit(agentproto.AddonEvent{AddonID: req.AddonID, BackupID: req.BackupID, Phase: "status", Status: "backup_failed", Error: "invalid backup id"})
+		return
+	}
 	backupDir := filepath.Join(dir, "backups")
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		emit(agentproto.AddonEvent{AddonID: req.AddonID, BackupID: req.BackupID, Phase: "status", Status: "backup_failed", Error: err.Error()})
@@ -606,6 +618,9 @@ func (a *Agent) handleAddonVerify(req agentproto.AddonVerifyRequest) error {
 	eng, ok := engines.Get(req.Engine)
 	if !ok {
 		return errors.New("unknown engine")
+	}
+	if !taskIDRe.MatchString(req.BackupID) {
+		return errors.New("invalid backup id")
 	}
 	dest := filepath.Join(a.cfg.StateDir, "tmp", "verify-"+req.BackupID+backupExt(eng))
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
@@ -677,6 +692,10 @@ func (a *Agent) handleAddonRestore(req agentproto.AddonRestoreRequest, emit func
 
 	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Minute)
 	defer cancel()
+	if !taskIDRe.MatchString(req.BackupID) {
+		fail("invalid backup id")
+		return
+	}
 	// Keep the restore file out of the data directory: rclone's restore
 	// cleans the bucket tree and would delete the file it is reading.
 	tmpDir := filepath.Join(a.cfg.StateDir, "tmp")
@@ -719,6 +738,10 @@ func (a *Agent) handleAddonRestore(req agentproto.AddonRestoreRequest, emit func
 	// the addon's backups directory, so the file browser can retrieve it even
 	// though it is not part of the control-plane backup list.
 	if eng.Backup != nil {
+		if !taskIDRe.MatchString(req.BackupID) {
+			emit(agentproto.AddonEvent{AddonID: req.AddonID, BackupID: req.BackupID, Phase: "status", Status: "backup_failed", Error: "invalid backup id"})
+			return
+		}
 		backupDir := filepath.Join(dir, "backups")
 		if err := os.MkdirAll(backupDir, 0o700); err == nil {
 			safety := filepath.Join(backupDir, "pre-restore-"+time.Now().Format("20060102-150405")+backupExt(eng))

@@ -63,7 +63,11 @@ func ValidateStep(secret, code string, at time.Time) (uint64, bool) {
 	}
 	step := uint64(at.Unix() / 30)
 	for _, delta := range []int64{-1, 0, 1} {
-		candidate := uint64(int64(step) + delta)
+		cand := int64(step) + delta
+		if cand < 0 {
+			continue
+		}
+		candidate := uint64(cand)
 		want, err := stepCode(secret, candidate)
 		if err != nil {
 			return 0, false

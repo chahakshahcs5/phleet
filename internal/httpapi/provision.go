@@ -46,7 +46,7 @@ func (s *Server) handleProvisionServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := strings.TrimSpace(body.Target)
-	if target == "" || !sshTargetPattern.MatchString(target) {
+	if target == "" || strings.HasPrefix(target, "-") || !sshTargetPattern.MatchString(target) {
 		apiErr(w, 400, errText("SSH target must be a host, user@host or ~/.ssh/config alias"))
 		return
 	}
@@ -105,7 +105,7 @@ func (s *Server) handleProvisionServer(w http.ResponseWriter, r *http.Request) {
 	if body.IdentityFile != "" {
 		args = append(args, "-i", body.IdentityFile, "-o", "IdentitiesOnly=yes")
 	}
-	args = append(args, target, "bash -s -- "+remoteBootstrapArgs(base, name))
+	args = append(args, "--", target, "bash -s -- "+remoteBootstrapArgs(base, name))
 
 	if body.Async {
 		jobID := s.startJob("server.provision", target, 10*time.Minute, func(ctx context.Context, logf func(string)) error {
@@ -184,7 +184,7 @@ func (s *Server) setupBaseURL(r *http.Request) string {
 		return strings.TrimRight(publicURL, "/")
 	}
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if isHTTPS(r) {
 		scheme = "https"
 	}
 	host := normalizeHost(r.Host)

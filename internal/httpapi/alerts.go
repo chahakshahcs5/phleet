@@ -15,12 +15,16 @@ import (
 	"time"
 
 	"phleet/internal/model"
+	"phleet/internal/secrets"
 )
 
 const (
-	settingAlertRules = "alert_rules"
-	settingNotify     = "notify"
+	settingAlertRules   = "alert_rules"
+	settingNotify       = "notify"
+	encryptedSettingPfx = "enc:v1:"
 )
+
+var sharedNotifyClient = &http.Client{Timeout: 10 * time.Second}
 
 func defaultRules() model.AlertRules {
 	return model.AlertRules{TempC: 60, BatteryPct: 20, DiskPct: 90, OfflineSec: 120}
@@ -49,10 +53,48 @@ func (s *Server) loadRules() model.AlertRules {
 
 func (s *Server) loadNotify() model.NotifyConfig {
 	var cfg model.NotifyConfig
-	if raw, err := s.st.GetSetting(settingNotify); err == nil && raw != "" {
-		_ = json.Unmarshal([]byte(raw), &cfg)
+	raw, err := s.st.GetSetting(settingNotify)
+	if err != nil || raw == "" {
+		return cfg
 	}
+	if strings.HasPrefix(raw, encryptedSettingPfx) {
+		dec, err := secrets.Decrypt(s.cfg.SessionKey, strings.TrimPrefix(raw, encryptedSettingPfx))
+		if err != nil {
+			s.log.Warn("decrypt notify config", "err", err)
+			return cfg
+		}
+		_ = json.Unmarshal(dec, &cfg)
+		return cfg
+	}
+	_ = json.Unmarshal([]byte(raw), &cfg)
 	return cfg
+}
+
+func (s *Server) saveNotify(cfg model.NotifyConfig) error {
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	enc, err := secrets.Encrypt(s.cfg.SessionKey, b)
+	if err != nil {
+		return err
+	}
+	return s.st.SetSetting(settingNotify, encryptedSettingPfx+enc)
+}
+
+func validateNotifyURL(name, raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s must be a valid http:// or https:// URL", name)
+	}
+	return nil
+}
+
+func hasHeaderInjection(v string) bool {
+	return strings.ContainsAny(v, "\r\n\x00")
 }
 
 func (s *Server) alertLoop(ctx context.Context) {
@@ -347,6 +389,10 @@ func (s *Server) sendEmail(cfg model.NotifyConfig, text string) {
 		return
 	}
 	subject := "phleet alert"
+	if hasHeaderInjection(cfg.EmailFrom) || hasHeaderInjection(cfg.EmailTo) {
+		s.log.Warn("email notify rejected: invalid header characters")
+		return
+	}
 	msg := []byte("From: " + cfg.EmailFrom + "\r\n" +
 		"To: " + strings.Join(recipients, ", ") + "\r\n" +
 		"Subject: " + subject + "\r\n" +
@@ -363,7 +409,7 @@ func (s *Server) sendTelegram(cfg model.NotifyConfig, text string) {
 	form.Set("chat_id", cfg.TelegramChat)
 	form.Set("text", text)
 	form.Set("disable_web_page_preview", "true")
-	endpoint := "https://api.telegram.org/bot" + cfg.TelegramToken + "/sendMessage"
+	endpoint := "https://api.telegram.org/bot" + url.PathEscape(cfg.TelegramToken) + "/sendMessage"
 	resp, err := notifyClient().PostForm(endpoint, form)
 	if err != nil {
 		s.log.Warn("telegram notify", "err", err)
@@ -388,7 +434,7 @@ func (s *Server) sendWebhook(cfg model.NotifyConfig, a model.Alert, event, text 
 	}
 }
 
-func notifyClient() *http.Client { return &http.Client{Timeout: 10 * time.Second} }
+func notifyClient() *http.Client { return sharedNotifyClient }
 
 // ---- API ----
 
@@ -450,16 +496,73 @@ func (s *Server) handlePutRules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, rules)
 }
 
+type notifyResponse struct {
+	TelegramChat     string `json:"telegramChat"`
+	GotifyURL        string `json:"gotifyUrl"`
+	SMTPHost         string `json:"smtpHost"`
+	SMTPPort         int    `json:"smtpPort"`
+	SMTPUser         string `json:"smtpUser"`
+	EmailFrom        string `json:"emailFrom"`
+	EmailTo          string `json:"emailTo"`
+	QuietHours       bool   `json:"quietHours"`
+	QuietStart       int    `json:"quietStart"`
+	QuietEnd         int    `json:"quietEnd"`
+	MaintenanceUntil int64  `json:"maintenanceUntil"`
+
+	HasTelegramToken bool `json:"hasTelegramToken"`
+	HasWebhookURL    bool `json:"hasWebhookUrl"`
+	HasNtfyURL       bool `json:"hasNtfyUrl"`
+	HasGotifyToken   bool `json:"hasGotifyToken"`
+	HasDiscordURL    bool `json:"hasDiscordUrl"`
+	HasSlackURL      bool `json:"hasSlackUrl"`
+	HasSMTPPass      bool `json:"hasSmtpPass"`
+}
+
 func (s *Server) handleGetNotify(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.loadNotify())
+	cfg := s.loadNotify()
+	port := cfg.SMTPPort
+	if port <= 0 {
+		port = 587
+	}
+	writeJSON(w, 200, notifyResponse{
+		TelegramChat:     cfg.TelegramChat,
+		GotifyURL:        cfg.GotifyURL,
+		SMTPHost:         cfg.SMTPHost,
+		SMTPPort:         port,
+		SMTPUser:         cfg.SMTPUser,
+		EmailFrom:        cfg.EmailFrom,
+		EmailTo:          cfg.EmailTo,
+		QuietHours:       cfg.QuietHours,
+		QuietStart:       cfg.QuietStart,
+		QuietEnd:         cfg.QuietEnd,
+		MaintenanceUntil: cfg.MaintenanceUntil,
+		HasTelegramToken: cfg.TelegramToken != "",
+		HasWebhookURL:    cfg.WebhookURL != "",
+		HasNtfyURL:       cfg.NtfyURL != "",
+		HasGotifyToken:   cfg.GotifyToken != "",
+		HasDiscordURL:    cfg.DiscordURL != "",
+		HasSlackURL:      cfg.SlackURL != "",
+		HasSMTPPass:      cfg.SMTPPass != "",
+	})
 }
 
 func (s *Server) handlePutNotify(w http.ResponseWriter, r *http.Request) {
-	var cfg model.NotifyConfig
-	if err := readJSON(r, &cfg, 64<<10); err != nil {
+	var body struct {
+		model.NotifyConfig
+		ClearTelegramToken bool `json:"clearTelegramToken"`
+		ClearWebhookURL    bool `json:"clearWebhookUrl"`
+		ClearNtfyURL       bool `json:"clearNtfyUrl"`
+		ClearGotifyToken   bool `json:"clearGotifyToken"`
+		ClearDiscordURL    bool `json:"clearDiscordUrl"`
+		ClearSlackURL      bool `json:"clearSlackUrl"`
+		ClearSMTPPass      bool `json:"clearSmtpPass"`
+	}
+	if err := readJSON(r, &body, 64<<10); err != nil {
 		apiErr(w, 400, err)
 		return
 	}
+	existing := s.loadNotify()
+	cfg := body.NotifyConfig
 	cfg.TelegramToken = strings.TrimSpace(cfg.TelegramToken)
 	cfg.TelegramChat = strings.TrimSpace(cfg.TelegramChat)
 	cfg.WebhookURL = strings.TrimSpace(cfg.WebhookURL)
@@ -472,6 +575,41 @@ func (s *Server) handlePutNotify(w http.ResponseWriter, r *http.Request) {
 	cfg.SMTPUser = strings.TrimSpace(cfg.SMTPUser)
 	cfg.EmailFrom = strings.TrimSpace(cfg.EmailFrom)
 	cfg.EmailTo = strings.TrimSpace(cfg.EmailTo)
+
+	// Preserve existing secrets when omitted unless explicitly cleared.
+	mergeSecret := func(next, prev string, clear bool) string {
+		if clear {
+			return ""
+		}
+		if next != "" {
+			return next
+		}
+		return prev
+	}
+	cfg.TelegramToken = mergeSecret(cfg.TelegramToken, existing.TelegramToken, body.ClearTelegramToken)
+	cfg.WebhookURL = mergeSecret(cfg.WebhookURL, existing.WebhookURL, body.ClearWebhookURL)
+	cfg.NtfyURL = mergeSecret(cfg.NtfyURL, existing.NtfyURL, body.ClearNtfyURL)
+	cfg.GotifyToken = mergeSecret(cfg.GotifyToken, existing.GotifyToken, body.ClearGotifyToken)
+	cfg.DiscordURL = mergeSecret(cfg.DiscordURL, existing.DiscordURL, body.ClearDiscordURL)
+	cfg.SlackURL = mergeSecret(cfg.SlackURL, existing.SlackURL, body.ClearSlackURL)
+	cfg.SMTPPass = mergeSecret(cfg.SMTPPass, existing.SMTPPass, body.ClearSMTPPass)
+
+	for _, chk := range []struct{ name, val string }{
+		{"webhookUrl", cfg.WebhookURL},
+		{"ntfyUrl", cfg.NtfyURL},
+		{"gotifyUrl", cfg.GotifyURL},
+		{"discordUrl", cfg.DiscordURL},
+		{"slackUrl", cfg.SlackURL},
+	} {
+		if err := validateNotifyURL(chk.name, chk.val); err != nil {
+			apiErr(w, 400, err)
+			return
+		}
+	}
+	if hasHeaderInjection(cfg.EmailFrom) || hasHeaderInjection(cfg.EmailTo) || hasHeaderInjection(cfg.SMTPHost) {
+		apiErr(w, 400, errors.New("email fields cannot contain newline characters"))
+		return
+	}
 	if cfg.SMTPPort <= 0 || cfg.SMTPPort > 65535 {
 		cfg.SMTPPort = 587
 	}
@@ -484,8 +622,7 @@ func (s *Server) handlePutNotify(w http.ResponseWriter, r *http.Request) {
 	if cfg.MaintenanceUntil < 0 {
 		cfg.MaintenanceUntil = 0
 	}
-	b, _ := json.Marshal(cfg)
-	if err := s.st.SetSetting(settingNotify, string(b)); err != nil {
+	if err := s.saveNotify(cfg); err != nil {
 		apiErr(w, 500, err)
 		return
 	}

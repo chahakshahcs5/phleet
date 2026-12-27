@@ -163,9 +163,16 @@ export const api = {
   setupInfo: () => request<SetupInfo>('/api/setup'),
   totp: () => request<{ enabled: boolean }>('/api/totp'),
   setupTOTP: () => request<{ secret: string; url: string }>('/api/totp/setup', { method: 'POST' }),
-  enableTOTP: (code: string) =>
-    request<{ enabled: boolean }>('/api/totp/enable', { method: 'POST', body: JSON.stringify({ code }) }),
-  disableTOTP: () => request<{ enabled: boolean }>('/api/totp/disable', { method: 'POST' }),
+  enableTOTP: (code: string, currentCode?: string) =>
+    request<{ enabled: boolean }>('/api/totp/enable', {
+      method: 'POST',
+      body: JSON.stringify(currentCode ? { code, currentCode } : { code }),
+    }),
+  disableTOTP: (code?: string) =>
+    request<{ enabled: boolean }>('/api/totp/disable', {
+      method: 'POST',
+      body: JSON.stringify(code ? { code } : {}),
+    }),
   tunnelStatus: () => request<TunnelStatus>('/api/edge/tunnel'),
   tunnelAction: (action: 'start' | 'stop' | 'restart') =>
     request<TunnelStatus>(`/api/edge/tunnel/${action}`, { method: 'POST' }),

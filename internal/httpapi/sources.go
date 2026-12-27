@@ -47,7 +47,7 @@ func (s *Server) handleUploadSource(w http.ResponseWriter, r *http.Request) {
 
 	dest := s.sourceBundlePath(p.ID)
 	dir := filepath.Dir(dest)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		apiErr(w, 500, err)
 		return
 	}

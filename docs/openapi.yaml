@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: phleet API
-  version: 0.16.0
+  version: 0.16.1
   description: Control-plane API for the phleet personal PaaS.
 servers:
   - url: http://127.0.0.1:8080/api

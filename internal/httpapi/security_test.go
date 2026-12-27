@@ -490,3 +490,201 @@ func TestSlugUniquenessSpansWorkloads(t *testing.T) {
 		t.Fatalf("addon slug = %q, err = %v; want a non-colliding slug", got, err)
 	}
 }
+
+func TestEnrolledDeviceTokenDownloadsAgentBinary(t *testing.T) {
+	s := testServer(t)
+	if err := s.st.UpsertServer(model.Server{ID: "dev-upd", Name: "Phone"}); err != nil {
+		t.Fatal(err)
+	}
+	ok, devTok := s.agentHelloAuth(s.cfg.AgentToken, "dev-upd", true)
+	if !ok || devTok == "" {
+		t.Fatalf("enroll failed: ok=%v", ok)
+	}
+	s.setPendingDeviceToken("dev-upd", devTok)
+	s.adoptPendingDeviceToken("dev-upd")
+
+	if err := os.MkdirAll(s.cfg.BinDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.cfg.BinDir(), "phleet-agent-linux-arm64"), []byte("bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/download/agent?arch=arm64", nil)
+	req.Header.Set("Authorization", "Bearer "+devTok)
+	req.Header.Set("X-Phleet-Server", "dev-upd")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("enrolled device /download/agent = %d, want 200", rr.Code)
+	}
+}
+
+func TestRetireServerStandbyPreservesPrimaryAddon(t *testing.T) {
+	s := testServer(t)
+	_ = s.st.UpsertServer(model.Server{ID: "p1", Name: "Primary"})
+	_ = s.st.UpsertServer(model.Server{ID: "p2", Name: "Standby"})
+	_ = s.st.CreateAddon(model.Addon{
+		ID: "a1", Name: "DB", Slug: "db-1", Engine: "postgres", Kind: "database",
+		PinnedServer: "p1", Port: 5432, Status: "running",
+	})
+	_ = s.st.UpsertAddonPlacement(model.AddonPlacement{AddonID: "a1", ServerID: "p1", Role: "primary", Status: "running", Desired: "running"})
+	_ = s.st.UpsertAddonPlacement(model.AddonPlacement{AddonID: "a1", ServerID: "p2", Role: "standby", Status: "running", Desired: "running"})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/servers/p2/retire", strings.NewReader(`{"purgeAddons":true}`))
+	req.Header.Set("Authorization", "Bearer "+s.cfg.AdminToken)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("retire standby = %d %s", rr.Code, rr.Body.String())
+	}
+	if _, err := s.st.GetAddon("a1"); err != nil {
+		t.Fatalf("primary addon was destroyed when retiring standby: %v", err)
+	}
+	pls, _ := s.st.ListAddonPlacements("a1")
+	if len(pls) != 1 || pls[0].ServerID != "p1" {
+		t.Fatalf("expected only primary placement to remain, got %+v", pls)
+	}
+}
+
+func TestDeleteStackAcceptsAddonsDelete(t *testing.T) {
+	s := testServer(t)
+	_ = s.st.CreateProject(model.Project{ID: "stk", Name: "Stack", Slug: "stk-stack", Kind: "stack", Replicas: 1})
+	_ = s.st.CreateAddon(model.Addon{
+		ID: "stk-db", Name: "StackDB", Slug: "db-stk", Engine: "postgres", Kind: "database",
+		OwnerProjectID: "stk", Status: "stopped",
+	})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/projects/stk?addons=delete", nil)
+	req.Header.Set("Authorization", "Bearer "+s.cfg.AdminToken)
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("delete stack with addons=delete = %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestRequestIPIgnoresUntrustedForwardedHeaders(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/login", nil)
+	req.RemoteAddr = "203.0.113.10:54321"
+	req.Header.Set("CF-Connecting-IP", "198.51.100.9")
+	req.Header.Set("X-Forwarded-For", "198.51.100.8")
+	if got := requestIP(req); got != "203.0.113.10" {
+		t.Fatalf("untrusted remote spoofed IP to %q", got)
+	}
+
+	req.RemoteAddr = "127.0.0.1:54321"
+	if got := requestIP(req); got != "198.51.100.9" {
+		t.Fatalf("trusted proxy CF-Connecting-IP = %q, want 198.51.100.9", got)
+	}
+}
+
+func TestNotifyConfigEncryptedAndRedacted(t *testing.T) {
+	s := testServer(t)
+	body := `{"telegramToken":"123:secret-tok","telegramChat":"-100","smtpPass":"hunter2","webhookUrl":"https://example.com/hook"}`
+	req := httptest.NewRequest(http.MethodPut, "/api/notify", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+s.cfg.AdminToken)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT /api/notify = %d %s", rr.Code, rr.Body.String())
+	}
+	raw, _ := s.st.GetSetting(settingNotify)
+	if strings.Contains(raw, "secret-tok") || strings.Contains(raw, "hunter2") || !strings.HasPrefix(raw, encryptedSettingPfx) {
+		t.Fatalf("notify setting not encrypted at rest: %q", raw)
+	}
+	get := httptest.NewRequest(http.MethodGet, "/api/notify", nil)
+	get.Header.Set("Authorization", "Bearer "+s.cfg.AdminToken)
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, get)
+	respStr := rr.Body.String()
+	if strings.Contains(respStr, "secret-tok") || strings.Contains(respStr, "hunter2") || strings.Contains(respStr, "example.com/hook") {
+		t.Fatalf("GET /api/notify leaked secret: %s", respStr)
+	}
+	if !strings.Contains(respStr, `"hasTelegramToken":true`) || !strings.Contains(respStr, `"hasSmtpPass":true`) {
+		t.Fatalf("GET /api/notify missing has* flags: %s", respStr)
+	}
+	// Updating a non-secret field with blank secret fields preserves existing secrets.
+	update := httptest.NewRequest(http.MethodPut, "/api/notify", strings.NewReader(`{"telegramChat":"-200"}`))
+	update.Header.Set("Authorization", "Bearer "+s.cfg.AdminToken)
+	update.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, update)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("second PUT /api/notify = %d %s", rr.Code, rr.Body.String())
+	}
+	loaded := s.loadNotify()
+	if loaded.TelegramToken != "123:secret-tok" || loaded.SMTPPass != "hunter2" || loaded.TelegramChat != "-200" {
+		t.Fatalf("secret merge failed: %+v", loaded)
+	}
+}
+
+func TestTOTPDisableRequiresCurrentCode(t *testing.T) {
+	s := testServer(t)
+	secret, err := totp.GenerateSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := secrets.Encrypt(s.cfg.SessionKey, []byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.st.SetSetting(settingTOTPSecret, enc)
+
+	// Disabling without a code must fail.
+	req := httptest.NewRequest(http.MethodPost, "/api/totp/disable", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer "+s.cfg.AdminToken)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("disable without code = %d, want 401", rr.Code)
+	}
+
+	code, err := totp.Code(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/totp/disable", strings.NewReader(`{"code":"`+code+`"}`))
+	req.Header.Set("Authorization", "Bearer "+s.cfg.AdminToken)
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("disable with valid code = %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestProxyStripsAPIToken(t *testing.T) {
+	s := testServer(t)
+	_ = s.st.CreateAPIToken(model.APIToken{ID: "t1", Name: "ci", Role: "viewer"}, tokenHash("api-secret-xyz"))
+	req := httptest.NewRequest(http.MethodGet, "https://app.example.com/", nil)
+	req.Header.Set("Authorization", "Bearer api-secret-xyz")
+	req.Header.Set("X-Phleet-Token", "api-secret-xyz")
+	s.stripPanelTokens(req)
+	if req.Header.Get("Authorization") != "" || req.Header.Get("X-Phleet-Token") != "" {
+		t.Fatal("scoped API token was not stripped before proxying")
+	}
+}
+
+func TestCSVFormulaInjectionNeutralized(t *testing.T) {
+	if got := csvSafeCell("=cmd|' /C calc'!A0"); got[0] != '\'' {
+		t.Fatalf("csvSafeCell failed: %q", got)
+	}
+	if got := csvSafeCell("normal text"); got != "normal text" {
+		t.Fatalf("csvSafeCell altered normal value: %q", got)
+	}
+}
+
+func TestProvisionRejectsLeadingDashTarget(t *testing.T) {
+	s := testServer(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/servers/provision", strings.NewReader(`{"target":"-Jevil.host"}`))
+	req.Header.Set("Authorization", "Bearer "+s.cfg.AdminToken)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("leading-dash SSH target = %d, want 400", rr.Code)
+	}
+}

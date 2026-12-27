@@ -131,7 +131,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy",
-			"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "+
+			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
 				"img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; "+
 				"frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		// API and agent responses carry tokens, credentials and tenant data.
@@ -141,7 +141,7 @@ func securityHeaders(next http.Handler) http.Handler {
 			r.URL.Path == "/download/agent" {
 			h.Set("Cache-Control", "no-store")
 		}
-		if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		if isHTTPS(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
 		next.ServeHTTP(w, r)
@@ -478,15 +478,44 @@ func secureEq(a, b string) bool {
 }
 
 const (
-	authFailWindow = 15 * time.Minute
-	authLockTime   = 15 * time.Minute
-	authMaxFails   = 10
+	authFailWindow  = 15 * time.Minute
+	authLockTime    = 15 * time.Minute
+	authMaxFails    = 10
+	maxAuthFailKeys = 4096
 )
 
 type authFailure struct {
 	count int
 	first time.Time
 	until time.Time
+}
+
+func (s *Server) pruneAuthFailsLocked(now time.Time) {
+	if len(s.authFails) < maxAuthFailKeys/2 {
+		return
+	}
+	for k, f := range s.authFails {
+		if (!f.until.IsZero() && now.After(f.until)) || (f.until.IsZero() && now.Sub(f.first) > authFailWindow) {
+			delete(s.authFails, k)
+		}
+	}
+	if len(s.authFails) >= maxAuthFailKeys {
+		// Evict unlocked entries first, then arbitrary keys to bound memory.
+		for k, f := range s.authFails {
+			if f.until.IsZero() {
+				delete(s.authFails, k)
+			}
+			if len(s.authFails) < maxAuthFailKeys {
+				break
+			}
+		}
+		for k := range s.authFails {
+			if len(s.authFails) < maxAuthFailKeys {
+				break
+			}
+			delete(s.authFails, k)
+		}
+	}
 }
 
 // loginBlocked implements a small in-memory throttle for password/token
@@ -497,6 +526,7 @@ func (s *Server) loginBlocked(r *http.Request) (time.Duration, bool) {
 	now := time.Now()
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
+	s.pruneAuthFailsLocked(now)
 	f, ok := s.authFails[key]
 	if !ok {
 		return 0, false
@@ -519,6 +549,7 @@ func (s *Server) loginFailed(r *http.Request) {
 	now := time.Now()
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
+	s.pruneAuthFailsLocked(now)
 	f := s.authFails[key]
 	if f.first.IsZero() || now.Sub(f.first) > authFailWindow {
 		f = authFailure{count: 0, first: now}
@@ -529,6 +560,20 @@ func (s *Server) loginFailed(r *http.Request) {
 	}
 	s.authFails[key] = f
 }
+
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// dummyPasswordHash prevents username-enumeration timing differences when
+// login receives an unknown username.
+var dummyPasswordHash = func() string {
+	h, err := auth.HashPassword("phleet-dummy-timing-guard")
+	if err != nil {
+		return ""
+	}
+	return h
+}()
 
 func (s *Server) loginSucceeded(r *http.Request) {
 	key := requestIP(r)
@@ -797,7 +842,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(body.Username) != "" {
 		username := strings.TrimSpace(body.Username)
 		u, err := s.st.GetUserByUsername(username)
-		if err != nil || u.Disabled || !auth.VerifyPassword(body.Password, u.PasswordHash) {
+		valid := false
+		if err == nil && !u.Disabled {
+			valid = auth.VerifyPassword(body.Password, u.PasswordHash)
+		} else if dummyPasswordHash != "" {
+			_ = auth.VerifyPassword(body.Password, dummyPasswordHash)
+		}
+		if err != nil || u.Disabled || !valid {
 			s.loginFailed(r)
 			_ = s.st.AddEvent("auth", "login.failed", "", "user:"+username+" ip:"+requestIP(r))
 			time.Sleep(250 * time.Millisecond)
@@ -859,16 +910,20 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, value 
 		Expires:  time.Unix(exp, 0),
 		MaxAge:   30 * 24 * 3600,
 	}
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if isHTTPS(r) {
 		c.Secure = true
 	}
 	http.SetCookie(w, c)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
+	c := &http.Cookie{
 		Name: "phleet_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode,
-	})
+	}
+	if isHTTPS(r) {
+		c.Secure = true
+	}
+	http.SetCookie(w, c)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 

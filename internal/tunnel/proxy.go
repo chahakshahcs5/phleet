@@ -566,7 +566,7 @@ func handleStream(stream *yamux.Stream, allowedPort func(int) bool, files func(*
 		proto = "https"
 	}
 	httpReq.Header.Set("X-Forwarded-Proto", proto)
-	httpReq.Header.Set("X-Real-IP", req.RemoteAddr)
+	httpReq.Header.Set("X-Real-IP", realIP(req.RemoteAddr))
 	if err := httpReq.Write(ic); err != nil {
 		_ = writeFramed(stream, ResponseHeader{Status: 502, Error: "could not write request"})
 		return
@@ -633,7 +633,7 @@ func handleUpgradeStream(stream *yamux.Stream, conn net.Conn, req RequestHeader)
 		proto = "https"
 	}
 	httpReq.Header.Set("X-Forwarded-Proto", proto)
-	httpReq.Header.Set("X-Real-IP", req.RemoteAddr)
+	httpReq.Header.Set("X-Real-IP", realIP(req.RemoteAddr))
 	if err := httpReq.Write(conn); err != nil {
 		_ = writeFramed(stream, ResponseHeader{Status: 502, Error: "could not write upgrade request"})
 		return
@@ -681,6 +681,13 @@ func handleUpgradeStream(stream *yamux.Stream, conn net.Conn, req RequestHeader)
 	_ = stream.Close()
 	_ = conn.Close()
 	<-done
+}
+
+func realIP(remoteAddr string) string {
+	if host, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		return host
+	}
+	return remoteAddr
 }
 
 func mustURL(path string) *url.URL {

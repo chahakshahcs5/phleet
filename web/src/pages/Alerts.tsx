@@ -107,11 +107,35 @@ function NotifyForm() {
   }
   const [cfg, setCfg] = useState<NotifyConfig>(empty)
   useEffect(() => {
-    if (cfgQ.data) setCfg({ ...empty, ...cfgQ.data })
+    if (cfgQ.data) {
+      setCfg({
+        ...empty,
+        ...cfgQ.data,
+        telegramToken: '',
+        webhookUrl: '',
+        ntfyUrl: '',
+        gotifyToken: '',
+        discordUrl: '',
+        slackUrl: '',
+        smtpPass: '',
+      })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfgQ.data])
   const save = useMutation({
-    mutationFn: () => api.saveNotifyConfig(cfg),
+    mutationFn: () => {
+      const {
+        hasTelegramToken: _a,
+        hasWebhookUrl: _b,
+        hasNtfyUrl: _c,
+        hasGotifyToken: _d,
+        hasDiscordUrl: _e,
+        hasSlackUrl: _f,
+        hasSmtpPass: _g,
+        ...payload
+      } = cfg
+      return api.saveNotifyConfig(payload)
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notify'] }),
   })
   const test = useMutation({ mutationFn: () => api.testNotify() })
@@ -121,30 +145,32 @@ function NotifyForm() {
   const maintenanceValue = cfg.maintenanceUntil
     ? new Date(cfg.maintenanceUntil * 1000).toISOString().slice(0, 16)
     : ''
+  const secretPh = (has: boolean | undefined, fallback: string) =>
+    has ? 'Configured (leave blank to keep)' : fallback
   return (
     <Card className="p-4">
       <div className="text-[10px] font-medium tracking-widest text-zinc-500 uppercase">Notifications</div>
       <p className="mt-1 text-[10px] text-zinc-600">
-        Alerts open and resolve are posted to every configured channel. Leave a channel blank to disable it.
+        Alerts open and resolve are posted to every configured channel. Secrets are encrypted at rest and never sent back; leave a secret field blank to keep the saved value.
       </p>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div><div className={label}>Telegram bot token</div>
-          <input className={`${input} mt-1`} value={cfg.telegramToken} onChange={(e) => setCfg({ ...cfg, telegramToken: e.target.value })} placeholder="123456:ABC..." /></div>
+          <input type="password" className={`${input} mt-1`} value={cfg.telegramToken ?? ''} onChange={(e) => setCfg({ ...cfg, telegramToken: e.target.value })} placeholder={secretPh(cfgQ.data?.hasTelegramToken, '123456:ABC...')} /></div>
         <div><div className={label}>Telegram chat id</div>
           <input className={`${input} mt-1`} value={cfg.telegramChat} onChange={(e) => setCfg({ ...cfg, telegramChat: e.target.value })} placeholder="-100123456789" /></div>
         <div className="sm:col-span-2"><div className={label}>Generic webhook URL</div>
-          <input className={`${input} mt-1`} value={cfg.webhookUrl} onChange={(e) => setCfg({ ...cfg, webhookUrl: e.target.value })} placeholder="https://example.com/phleet-hook" /></div>
+          <input type="password" className={`${input} mt-1`} value={cfg.webhookUrl ?? ''} onChange={(e) => setCfg({ ...cfg, webhookUrl: e.target.value })} placeholder={secretPh(cfgQ.data?.hasWebhookUrl, 'https://example.com/phleet-hook')} /></div>
         <div className="sm:col-span-2"><div className={label}>ntfy URL (including topic)</div>
-          <input className={`${input} mt-1`} value={cfg.ntfyUrl} onChange={(e) => setCfg({ ...cfg, ntfyUrl: e.target.value })} placeholder="https://ntfy.sh/my-phleet-topic" /></div>
+          <input type="password" className={`${input} mt-1`} value={cfg.ntfyUrl ?? ''} onChange={(e) => setCfg({ ...cfg, ntfyUrl: e.target.value })} placeholder={secretPh(cfgQ.data?.hasNtfyUrl, 'https://ntfy.sh/my-phleet-topic')} /></div>
         <div><div className={label}>Gotify base URL</div>
           <input className={`${input} mt-1`} value={cfg.gotifyUrl} onChange={(e) => setCfg({ ...cfg, gotifyUrl: e.target.value })} placeholder="https://gotify.example.com" /></div>
         <div><div className={label}>Gotify token</div>
-          <input className={`${input} mt-1`} value={cfg.gotifyToken} onChange={(e) => setCfg({ ...cfg, gotifyToken: e.target.value })} placeholder="A..." /></div>
+          <input type="password" className={`${input} mt-1`} value={cfg.gotifyToken ?? ''} onChange={(e) => setCfg({ ...cfg, gotifyToken: e.target.value })} placeholder={secretPh(cfgQ.data?.hasGotifyToken, 'A...')} /></div>
         <div><div className={label}>Discord webhook URL</div>
-          <input className={`${input} mt-1`} value={cfg.discordUrl} onChange={(e) => setCfg({ ...cfg, discordUrl: e.target.value })} placeholder="https://discord.com/api/webhooks/..." /></div>
+          <input type="password" className={`${input} mt-1`} value={cfg.discordUrl ?? ''} onChange={(e) => setCfg({ ...cfg, discordUrl: e.target.value })} placeholder={secretPh(cfgQ.data?.hasDiscordUrl, 'https://discord.com/api/webhooks/...')} /></div>
         <div><div className={label}>Slack webhook URL</div>
-          <input className={`${input} mt-1`} value={cfg.slackUrl} onChange={(e) => setCfg({ ...cfg, slackUrl: e.target.value })} placeholder="https://hooks.slack.com/services/..." /></div>
+          <input type="password" className={`${input} mt-1`} value={cfg.slackUrl ?? ''} onChange={(e) => setCfg({ ...cfg, slackUrl: e.target.value })} placeholder={secretPh(cfgQ.data?.hasSlackUrl, 'https://hooks.slack.com/services/...')} /></div>
 
         <div><div className={label}>SMTP host</div>
           <input className={`${input} mt-1`} value={cfg.smtpHost} onChange={(e) => setCfg({ ...cfg, smtpHost: e.target.value })} placeholder="smtp.example.com" /></div>
@@ -153,7 +179,7 @@ function NotifyForm() {
         <div><div className={label}>SMTP user</div>
           <input className={`${input} mt-1`} value={cfg.smtpUser} onChange={(e) => setCfg({ ...cfg, smtpUser: e.target.value })} /></div>
         <div><div className={label}>SMTP password</div>
-          <input type="password" className={`${input} mt-1`} value={cfg.smtpPass} onChange={(e) => setCfg({ ...cfg, smtpPass: e.target.value })} /></div>
+          <input type="password" className={`${input} mt-1`} value={cfg.smtpPass ?? ''} onChange={(e) => setCfg({ ...cfg, smtpPass: e.target.value })} placeholder={secretPh(cfgQ.data?.hasSmtpPass, '')} /></div>
         <div><div className={label}>Email from</div>
           <input className={`${input} mt-1`} value={cfg.emailFrom} onChange={(e) => setCfg({ ...cfg, emailFrom: e.target.value })} placeholder="phleet@example.com" /></div>
         <div><div className={label}>Email to (comma separated)</div>

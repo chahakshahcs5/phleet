@@ -58,12 +58,12 @@ func validatePlugURL(raw string) (*url.URL, error) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, errors.New("webhook URL must use http:// or https://")
 	}
-	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(u.Hostname()), "."))
 	if host == "" || host == "localhost" {
 		return nil, errors.New("webhook URL cannot target localhost")
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		return nil, errors.New("webhook URL cannot target loopback")
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast()) {
+		return nil, errors.New("webhook URL cannot target loopback or link-local addresses")
 	}
 	return u, nil
 }

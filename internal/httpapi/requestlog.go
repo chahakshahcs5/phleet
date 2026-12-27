@@ -73,15 +73,32 @@ func websocketUpgrade(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket")
 }
 
-func requestIP(r *http.Request) string {
-	if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); v != "" {
-		return v
+func isTrustedProxy(remoteAddr string) bool {
+	host := remoteAddr
+	if h, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		host = h
 	}
-	if v := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); v != "" {
-		if i := strings.IndexByte(v, ','); i >= 0 {
-			v = v[:i]
+	return isPrivateHost(normalizeHost(host)) || strings.EqualFold(normalizeHost(host), "localhost")
+}
+
+func requestIP(r *http.Request) string {
+	// Only trust forwarded IP headers when the peer is a local/private proxy
+	// (such as cloudflared on loopback). Direct callers must not be able to
+	// spoof CF-Connecting-IP/X-Forwarded-For to bypass login rate limiting.
+	if isTrustedProxy(r.RemoteAddr) {
+		if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); v != "" {
+			if ip := net.ParseIP(v); ip != nil {
+				return ip.String()
+			}
 		}
-		return strings.TrimSpace(v)
+		if v := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); v != "" {
+			if i := strings.IndexByte(v, ','); i >= 0 {
+				v = v[:i]
+			}
+			if ip := net.ParseIP(strings.TrimSpace(v)); ip != nil {
+				return ip.String()
+			}
+		}
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return host

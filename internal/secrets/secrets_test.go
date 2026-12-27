@@ -67,4 +67,23 @@ func TestEncryptedFileRoundTrip(t *testing.T) {
 	if sum == "" {
 		t.Fatal("missing plaintext checksum")
 	}
+
+	// Trailing garbage after the terminator must be rejected.
+	withTrailing := append(append([]byte{}, raw...), byte(0x42))
+	var out2 bytes.Buffer
+	if err := DecryptTo(key, bytes.NewReader(withTrailing), &out2); err == nil {
+		t.Fatal("expected error for trailing data after backup end marker")
+	}
+
+	// Truncating before the authenticated end marker must be rejected.
+	if len(raw) > 20 {
+		// Replace the final chunk + 0 terminator with just a 0 terminator.
+		if idx := bytes.Index(raw, []byte{0, 0, 0, 0}); idx > 0 {
+			truncated := append(append([]byte{}, raw[:len(fileMagicV2)]...), 0, 0, 0, 0)
+			var out3 bytes.Buffer
+			if err := DecryptTo(key, bytes.NewReader(truncated), &out3); err == nil {
+				t.Fatal("expected error for missing authenticated end marker")
+			}
+		}
+	}
 }

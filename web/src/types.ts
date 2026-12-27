@@ -443,24 +443,31 @@ export interface AlertRules {
 }
 
 export interface NotifyConfig {
-  telegramToken: string
+  telegramToken?: string
   telegramChat: string
-  webhookUrl: string
-  ntfyUrl: string
+  webhookUrl?: string
+  ntfyUrl?: string
   gotifyUrl: string
-  gotifyToken: string
-  discordUrl: string
-  slackUrl: string
+  gotifyToken?: string
+  discordUrl?: string
+  slackUrl?: string
   smtpHost: string
   smtpPort: number
   smtpUser: string
-  smtpPass: string
+  smtpPass?: string
   emailFrom: string
   emailTo: string
   quietHours: boolean
   quietStart: number
   quietEnd: number
   maintenanceUntil: number
+  hasTelegramToken?: boolean
+  hasWebhookUrl?: boolean
+  hasNtfyUrl?: boolean
+  hasGotifyToken?: boolean
+  hasDiscordUrl?: boolean
+  hasSlackUrl?: boolean
+  hasSmtpPass?: boolean
 }
 
 export interface DeployResult {

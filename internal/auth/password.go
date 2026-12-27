@@ -45,9 +45,14 @@ func pbkdf2(password, salt []byte, iter, length int) []byte {
 	return out[:length]
 }
 
+const maxPasswordLen = 1024
+
 func HashPassword(password string) (string, error) {
 	if len(password) < 8 {
 		return "", fmt.Errorf("password must be at least 8 characters")
+	}
+	if len(password) > maxPasswordLen {
+		return "", fmt.Errorf("password is too long")
 	}
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {

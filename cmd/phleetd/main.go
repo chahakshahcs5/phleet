@@ -243,7 +243,7 @@ func watchEdge(ctx context.Context, cfg *config.Config, flagPublicURL string, ap
 // publishAssets copies the freshly built agent and bootstrap script next to
 // the executable into the data dir so /download/* can serve them.
 func publishAssets(cfg *config.Config, log *slog.Logger) {
-	if err := os.MkdirAll(cfg.BinDir(), 0o755); err != nil {
+	if err := os.MkdirAll(cfg.BinDir(), 0o700); err != nil {
 		log.Warn("create bin dir", "err", err)
 		return
 	}
@@ -300,17 +300,24 @@ func copyIfChanged(target string, candidates []string) bool {
 		if err != nil {
 			continue
 		}
-		out, err := os.Create(target)
+		tmp := target + ".tmp"
+		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
 		if err != nil {
 			in.Close()
 			continue
 		}
 		_, copyErr := io.Copy(out, in)
-		out.Close()
+		closeErr := out.Close()
 		in.Close()
-		if copyErr == nil {
-			return true
+		if copyErr != nil || closeErr != nil {
+			_ = os.Remove(tmp)
+			continue
 		}
+		if err := os.Rename(tmp, target); err != nil {
+			_ = os.Remove(tmp)
+			continue
+		}
+		return true
 	}
 	return false
 }

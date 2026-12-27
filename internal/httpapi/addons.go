@@ -1720,13 +1720,20 @@ func (s *Server) handleAddonBackupUpload(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	const maxChunk = 48 << 20
+	if offset > maxBackupBytes {
+		_ = os.Remove(part)
+		apiErr(w, 413, errors.New("backup too large"))
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxChunk+1)
 	n, copyErr := io.Copy(f, io.LimitReader(r.Body, maxChunk+1))
 	closeErr := f.Close()
-	if copyErr != nil || n > maxChunk || closeErr != nil {
+	if copyErr != nil || n > maxChunk || closeErr != nil || offset+n > maxBackupBytes {
 		_ = os.Remove(part)
 		msg := "upload failed"
-		if copyErr != nil {
+		if offset+n > maxBackupBytes {
+			msg = "backup too large"
+		} else if copyErr != nil {
 			msg = copyErr.Error()
 		}
 		_ = s.st.FinishBackup(b.ID, "failed", 0, "", msg)
@@ -2018,6 +2025,7 @@ func (s *Server) handleAddonQuery(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 502, err)
 		return
 	}
+	_ = s.st.AddEvent("ui", "addon.query", a.ID, fmt.Sprintf("%s (%d bytes, exit %d)", a.Engine, len(body.Input), res.ExitCode))
 	writeJSON(w, 200, res)
 }
 

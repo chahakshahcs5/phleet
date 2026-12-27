@@ -244,6 +244,7 @@ func (s *Server) handleUploadFolder(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	if err := s.writeChunked(ctx, r.PathValue("id"), temp, data); err != nil {
+		_, _ = s.hub.Call(ctx, r.PathValue("id"), agentproto.TypeFSDelete, agentproto.FSDeleteRequest{Path: temp})
 		apiErr(w, 502, err)
 		return
 	}
@@ -274,7 +275,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Fallback for agents that predate "fs" streams. New agents stream any
-	// size; the legacy path is capped at 96 MB and must not truncate silently.
+	// size; the legacy path is capped at 8 MB and must not truncate silently.
 	var res agentproto.FSReadResponse
 	if err := s.fsCall(r, agentproto.TypeFSRead, agentproto.FSReadRequest{Path: p, MaxBytes: maxLegacyDownloadBytes}, &res); err != nil {
 		apiErr(w, 502, err)

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 
 	"phleet/internal/config"
 )
@@ -200,17 +199,9 @@ func (s *Server) callMCPTool(r *http.Request, role, name string, args map[string
 			return nil, fmt.Errorf("projectId is required")
 		}
 		action := name[:len(name)-len("_project")]
-		_ = s.st.AddEvent("mcp", "project."+action, id, "via /mcp")
-		req := r.Clone(r.Context())
-		req.SetPathValue("id", id)
-		rec := httptest.NewRecorder()
-		s.handleProjectAction(action)(rec, req)
-		var out any
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			return nil, fmt.Errorf("action failed (HTTP %d)", rec.Code)
-		}
-		if rec.Code >= 400 {
-			return nil, fmt.Errorf("%v", out)
+		out, err := s.executeProjectAction(r.Context(), id, action, "mcp")
+		if err != nil {
+			return nil, err
 		}
 		return out, nil
 	default:

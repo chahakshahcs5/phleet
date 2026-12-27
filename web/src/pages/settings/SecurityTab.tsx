@@ -10,6 +10,8 @@ export default function SecurityTab() {
   const [totpSetup, setTotpSetup] = useState<{ secret: string; url: string } | null>(null)
   const [totpCode, setTotpCode] = useState('')
 
+  const [disableCode, setDisableCode] = useState('')
+
   const totp = useQuery({ queryKey: ['totp'], queryFn: api.totp })
   const setupTOTP = useMutation({
     mutationFn: () => api.setupTOTP(),
@@ -25,10 +27,11 @@ export default function SecurityTab() {
     },
   })
   const disableTOTP = useMutation({
-    mutationFn: () => api.disableTOTP(),
+    mutationFn: () => api.disableTOTP(disableCode.trim()),
     onSuccess: () => {
       setTotpSetup(null)
       setTotpCode('')
+      setDisableCode('')
       qc.invalidateQueries({ queryKey: ['totp'] })
       qc.invalidateQueries({ queryKey: ['meta'] })
     },
@@ -69,9 +72,25 @@ export default function SecurityTab() {
               </p>
             </div>
             {totp.data?.enabled ? (
-              <Button size="sm" variant="outline" disabled={disableTOTP.isPending} onClick={() => disableTOTP.mutate()}>
-                Disable 2FA
-              </Button>
+              <div className="flex items-center gap-2">
+                <input
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={disableCode}
+                  onChange={(e) => setDisableCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="2FA code"
+                  aria-label="Current 2FA code"
+                  className={`${fieldClass} w-28 text-center font-mono text-[11px] tracking-[0.2em]`}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={disableCode.length !== 6 || disableTOTP.isPending}
+                  onClick={() => disableTOTP.mutate()}
+                >
+                  Disable 2FA
+                </Button>
+              </div>
             ) : (
               <Button size="sm" variant="outline" disabled={setupTOTP.isPending} onClick={() => setupTOTP.mutate()}>
                 Set up 2FA

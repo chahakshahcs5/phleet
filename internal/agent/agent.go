@@ -400,14 +400,6 @@ func (a *Agent) send(typ, replyTo string, data any) error {
 	return a.ws.Write(ctx, websocket.MessageText, b)
 }
 
-func (a *Agent) reply(env agentproto.Envelope, data any, err error) {
-	if err != nil {
-		_ = a.send("reply", env.ID, nil)
-		return
-	}
-	_ = a.send("reply", env.ID, data)
-}
-
 func (a *Agent) dispatch(ctx context.Context, env agentproto.Envelope) {
 	switch env.Type {
 	case agentproto.TypeHelloAck:

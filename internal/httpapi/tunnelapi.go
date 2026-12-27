@@ -81,6 +81,34 @@ func writeS3Error(w http.ResponseWriter, status int, code, message string) {
 	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%s</Code><Message>%s</Message><RequestId>phleet</RequestId></Error>`, code, message)
 }
 
+func (s *Server) stripPanelTokens(r *http.Request) {
+	tok := bearer(r)
+	if tok == "" {
+		return
+	}
+	strip := secureEq(tok, s.cfg.AdminToken) || secureEq(tok, s.cfg.AgentToken)
+	if !strip {
+		if _, err := s.st.GetAPITokenByHash(tokenHash(tok)); err == nil {
+			strip = true
+		}
+	}
+	if !strip {
+		if servers, err := s.st.ListServers(); err == nil {
+			h := tokenHash(tok)
+			for _, srv := range servers {
+				if sh, err := s.st.GetServerDeviceHash(srv.ID); err == nil && sh != "" && secureEq(h, sh) {
+					strip = true
+					break
+				}
+			}
+		}
+	}
+	if strip {
+		r.Header.Del("Authorization")
+		r.Header.Del("X-Phleet-Token")
+	}
+}
+
 // proxyStorage routes object-storage hostnames to an S3 placement. S3 is
 // HTTP, so it uses the same tunnel and wildcard DNS as projects.
 func (s *Server) proxyStorage(w http.ResponseWriter, r *http.Request) bool {
@@ -128,10 +156,7 @@ func (s *Server) proxyStorage(w http.ResponseWriter, r *http.Request) bool {
 		writeS3Error(w, http.StatusBadGateway, "ServiceUnavailable", "storage tunnel is not connected")
 		return true
 	}
-	if tok := bearer(r); tok != "" && (secureEq(tok, s.cfg.AdminToken) || secureEq(tok, s.cfg.AgentToken)) {
-		r.Header.Del("Authorization")
-		r.Header.Del("X-Phleet-Token")
-	}
+	s.stripPanelTokens(r)
 	if err := tunnel.ProxyHTTPOpts(w, r, sess, addon.Port, "phleet_session", tunnel.ProxyOptions{
 		MaxBody: limit, Stream: true,
 	}); err != nil {
@@ -175,10 +200,7 @@ func (s *Server) proxyServiceAddon(w http.ResponseWriter, r *http.Request, addon
 		http.Error(w, "service tunnel is not connected", http.StatusBadGateway)
 		return true
 	}
-	if tok := bearer(r); tok != "" && (secureEq(tok, s.cfg.AdminToken) || secureEq(tok, s.cfg.AgentToken)) {
-		r.Header.Del("Authorization")
-		r.Header.Del("X-Phleet-Token")
-	}
+	s.stripPanelTokens(r)
 	if err := tunnel.ProxyHTTP(w, r, sess, addon.Port, "phleet_session"); err != nil {
 		s.log.Warn("service proxy failed", "service", addon.Slug, "server", target, "err", err)
 	}
@@ -252,10 +274,7 @@ func (s *Server) proxyProject(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
-	if tok := bearer(r); tok != "" && (secureEq(tok, s.cfg.AdminToken) || secureEq(tok, s.cfg.AgentToken)) {
-		r.Header.Del("Authorization")
-		r.Header.Del("X-Phleet-Token")
-	}
+	s.stripPanelTokens(r)
 	start := s.nextReplica(project.ID, len(candidates))
 	for i := 0; i < len(candidates); i++ {
 		c := candidates[(start+i)%len(candidates)]
@@ -270,17 +289,21 @@ func (s *Server) proxyProject(w http.ResponseWriter, r *http.Request) bool {
 			rec = &responseRecorder{ResponseWriter: w}
 			out = rec
 		}
-		started := time.Now()
+		attemptStarted := time.Now()
 		err := tunnel.ProxyHTTP(out, r, sess, c.port, "phleet_session")
+		if err != nil {
+			s.log.Warn("proxy failed", "project", project.Slug, "server", c.srv, "err", err)
+			// Fail over to the next replica if nothing was written yet.
+			if !upgrade && (rec == nil || !rec.wroteHeader) && i+1 < len(candidates) {
+				continue
+			}
+		}
 		if !upgrade {
 			status, n := 0, int64(0)
 			if rec != nil {
 				status, n = rec.status, rec.bytes
 			}
-			s.recordRequest(project.ID, c.srv, r, status, n, started)
-		}
-		if err != nil {
-			s.log.Warn("proxy failed", "project", project.Slug, "server", c.srv, "err", err)
+			s.recordRequest(project.ID, c.srv, r, status, n, attemptStarted)
 		}
 		return true
 	}

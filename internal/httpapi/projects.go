@@ -465,7 +465,13 @@ func (s *Server) serverStates() ([]placement.Server, map[string]model.Server, er
 			Labels:     srv.Labels, Placements: counts[srv.ID], Score: 1000,
 		}
 		if latest, err := s.st.LatestMetrics(srv.ID); err == nil {
-			score := latest.TempC*2 + latest.CPUPercent*0.5
+			temp := latest.TempC
+			if temp <= 0 {
+				// Termux without root hides thermal sensors; use a neutral
+				// baseline so sensorless phones do not look artificially cool.
+				temp = 35
+			}
+			score := temp*2 + latest.CPUPercent*0.5
 			if latest.BatteryPct >= 0 && latest.BatteryPct < 20 {
 				score += 200
 			}
@@ -1496,8 +1502,13 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if body.PinnedServer != nil {
 		pinned := strings.TrimSpace(*body.PinnedServer)
 		if pinned != "" {
-			if _, err := s.st.GetServer(pinned); err != nil {
+			srv, err := s.st.GetServer(pinned)
+			if err != nil {
 				apiErr(w, 400, errors.New("pinned phone was not found"))
+				return
+			}
+			if !serverHasUserland(srv) {
+				apiErr(w, 409, noUserlandError(srv, "it cannot build or run projects"))
 				return
 			}
 			p.PinnedServer = pinned
@@ -1605,7 +1616,8 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	var deleteAddons, sharedAddons []model.Addon
 	if p.Kind == "stack" {
 		deleteAddons, sharedAddons = s.stackAddonSets(p)
-		if len(deleteAddons) > 0 && !truthy(r.URL.Query().Get("addons")) {
+		addonsParam := strings.TrimSpace(r.URL.Query().Get("addons"))
+		if len(deleteAddons) > 0 && !strings.EqualFold(addonsParam, "delete") && !truthy(addonsParam) {
 			names := make([]string, 0, len(deleteAddons))
 			for _, a := range deleteAddons {
 				names = append(names, a.Name)
@@ -1886,74 +1898,78 @@ func (s *Server) handleDeployStack(w http.ResponseWriter, p model.Project, ref s
 	writeJSON(w, 202, map[string]any{"deployments": results, "skipped": skipped})
 }
 
-func (s *Server) handleProjectAction(action string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, err := s.st.GetProject(r.PathValue("id"))
-		if err != nil {
-			apiErr(w, 404, err)
-			return
+func (s *Server) executeProjectAction(ctx context.Context, id, action, actor string) (map[string]any, error) {
+	p, err := s.st.GetProject(id)
+	if err != nil {
+		return nil, err
+	}
+	if action == "stop" {
+		// Serialize stop with deploy triggers: a deploy must not slip in
+		// between setting desired=stopped and cancelling the queued rows.
+		s.deployMu.Lock()
+		defer s.deployMu.Unlock()
+	}
+	if p.Kind == "stack" {
+		children, err := s.st.ListChildProjects(p.ID)
+		if err != nil || len(children) == 0 {
+			return nil, errors.New("this stack has no services")
+		}
+		addons := s.stackOwnAddons(p)
+		results := []map[string]any{}
+		if action == "start" || action == "restart" {
+			for _, a := range addons {
+				addonAction := "start"
+				if action == "restart" && a.Status == "running" {
+					addonAction = "restart"
+				}
+				if _, err := s.runAddonAction(ctx, a, addonAction); err != nil {
+					results = append(results, map[string]any{"addon": a.Name, "ok": false, "error": err.Error()})
+				} else {
+					results = append(results, map[string]any{"addon": a.Name, "ok": true})
+				}
+			}
+		}
+		okCount := 0
+		for _, child := range children {
+			childResults, childOK := s.runProjectAction(ctx, child, action)
+			results = append(results, childResults...)
+			okCount += childOK
 		}
 		if action == "stop" {
-			// Serialize stop with deploy triggers: a deploy must not slip in
-			// between setting desired=stopped and cancelling the queued rows.
-			s.deployMu.Lock()
-			defer s.deployMu.Unlock()
-		}
-		if p.Kind == "stack" {
-			children, err := s.st.ListChildProjects(p.ID)
-			if err != nil || len(children) == 0 {
-				apiErr(w, 409, errors.New("this stack has no services"))
-				return
-			}
-			addons := s.stackOwnAddons(p)
-			results := []map[string]any{}
-			// Dependencies start first and stop last, so a start has its
-			// database ready and a stop shuts the apps down cleanly. A stack
-			// restart brings its databases back too: restart running addons and
-			// start stopped ones before touching the services.
-			if action == "start" || action == "restart" {
-				for _, a := range addons {
-					addonAction := "start"
-					if action == "restart" && a.Status == "running" {
-						addonAction = "restart"
-					}
-					if _, err := s.runAddonAction(r.Context(), a, addonAction); err != nil {
-						results = append(results, map[string]any{"addon": a.Name, "ok": false, "error": err.Error()})
-					} else {
-						results = append(results, map[string]any{"addon": a.Name, "ok": true})
-					}
+			for _, a := range addons {
+				if _, err := s.runAddonAction(ctx, a, "stop"); err != nil {
+					results = append(results, map[string]any{"addon": a.Name, "ok": false, "error": err.Error()})
+				} else {
+					results = append(results, map[string]any{"addon": a.Name, "ok": true})
 				}
 			}
-			okCount := 0
-			for _, child := range children {
-				childResults, childOK := s.runProjectAction(r.Context(), child, action)
-				results = append(results, childResults...)
-				okCount += childOK
-			}
-			if action == "stop" {
-				for _, a := range addons {
-					if _, err := s.runAddonAction(r.Context(), a, "stop"); err != nil {
-						results = append(results, map[string]any{"addon": a.Name, "ok": false, "error": err.Error()})
-					} else {
-						results = append(results, map[string]any{"addon": a.Name, "ok": true})
-					}
-				}
-			}
-			if okCount == 0 {
-				apiErr(w, 409, errors.New("no online service accepted the action"))
-				return
-			}
-			_ = s.st.AddEvent("ui", "project."+action, p.ID, p.Name)
-			writeJSON(w, 200, map[string]any{"ok": true, "results": results})
-			return
 		}
-		results, okCount := s.runProjectAction(r.Context(), p, action)
 		if okCount == 0 {
-			apiErr(w, 409, errors.New("no online replica accepted the action"))
+			return nil, errors.New("no online service accepted the action")
+		}
+		_ = s.st.AddEvent(actor, "project."+action, p.ID, p.Name)
+		return map[string]any{"ok": true, "results": results}, nil
+	}
+	results, okCount := s.runProjectAction(ctx, p, action)
+	if okCount == 0 {
+		return nil, errors.New("no online replica accepted the action")
+	}
+	_ = s.st.AddEvent(actor, "project."+action, p.ID, p.Name)
+	return map[string]any{"ok": true, "results": results}, nil
+}
+
+func (s *Server) handleProjectAction(action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		out, err := s.executeProjectAction(r.Context(), r.PathValue("id"), action, "ui")
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				apiErr(w, 404, err)
+				return
+			}
+			apiErr(w, 409, err)
 			return
 		}
-		_ = s.st.AddEvent("ui", "project."+action, p.ID, p.Name)
-		writeJSON(w, 200, map[string]any{"ok": true, "results": results})
+		writeJSON(w, 200, out)
 	}
 }
 

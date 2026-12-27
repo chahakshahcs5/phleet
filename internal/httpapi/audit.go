@@ -11,6 +11,17 @@ import (
 	"phleet/internal/store"
 )
 
+func csvSafeCell(v string) string {
+	if v == "" {
+		return v
+	}
+	switch v[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + v
+	}
+	return v
+}
+
 func (s *Server) handleExportEvents(w http.ResponseWriter, r *http.Request) {
 	q := store.EventQuery{
 		Action: strings.TrimSpace(r.URL.Query().Get("action")),
@@ -42,7 +53,7 @@ func (s *Server) handleExportEvents(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprint(e.ID),
 			fmt.Sprint(e.TS),
 			time.Unix(e.TS, 0).UTC().Format(time.RFC3339),
-			e.Actor, e.Action, e.Target, e.Detail,
+			csvSafeCell(e.Actor), csvSafeCell(e.Action), csvSafeCell(e.Target), csvSafeCell(e.Detail),
 		})
 	}
 	cw.Flush()

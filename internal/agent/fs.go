@@ -315,6 +315,9 @@ func (a *Agent) extractZip(req agentproto.FSExtractRequest) (agentproto.FSExtrac
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return res, err
 		}
+		if st, lerr := os.Lstat(dest); lerr == nil && st.Mode()&os.ModeSymlink != 0 {
+			return res, fmt.Errorf("refusing to extract over existing symlink: %s", f.Name)
+		}
 		rc, err := f.Open()
 		if err != nil {
 			return res, err
@@ -324,11 +327,16 @@ func (a *Agent) extractZip(req agentproto.FSExtractRequest) (agentproto.FSExtrac
 			rc.Close()
 			return res, err
 		}
-		n, copyErr := io.Copy(out, io.LimitReader(rc, max-res.Bytes))
+		remaining := max - res.Bytes
+		n, copyErr := io.Copy(out, io.LimitReader(rc, remaining+1))
 		closeErr := out.Close()
 		rc.Close()
 		if copyErr != nil {
 			return res, copyErr
+		}
+		if n > remaining {
+			_ = os.Remove(dest)
+			return res, fmt.Errorf("archive expands beyond %d MB", max>>20)
 		}
 		if closeErr != nil {
 			return res, closeErr

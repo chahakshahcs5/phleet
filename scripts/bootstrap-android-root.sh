@@ -128,12 +128,13 @@ PHLEET_NAME='$(sq "$NAME")'
 PHLEET_ROOTS='$(sq "$ROOTS")'
 EOF
 chmod 600 "$DIR/agent.env"
-printf '%s\n' "$TOKEN" > "$DIR/agent.token"
-chmod 600 "$DIR/agent.token"
+if [ ! -s "$DIR/agent.token" ]; then
+  printf '%s\n' "$TOKEN" > "$DIR/agent.token"
+  chmod 600 "$DIR/agent.token"
+fi
 mkdir -p "$DIR/state"
 if [ ! -s "$DIR/state/update.pub" ]; then
-  curl -fsSL -H "Authorization: Bearer $TOKEN" \
-    "$SERVER/download/update.pub" -o "$DIR/state/update.pub" 2>/dev/null || true
+  curl -fsSL "$SERVER/download/update.pub" -o "$DIR/state/update.pub" 2>/dev/null || true
   [ -s "$DIR/state/update.pub" ] && chmod 644 "$DIR/state/update.pub"
 fi
 

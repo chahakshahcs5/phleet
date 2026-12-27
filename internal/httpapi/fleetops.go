@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"phleet/internal/agentproto"
+	"phleet/internal/model"
 )
 
 type fleetResult struct {
@@ -47,25 +50,28 @@ func (s *Server) handleUpdateAllAgents(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 500, err)
 		return
 	}
-	results := []fleetResult{}
-	for _, srv := range servers {
-		res := fleetResult{ServerID: srv.ID, Name: srv.Name}
+	results := make([]fleetResult, len(servers))
+	var wg sync.WaitGroup
+	for i, srv := range servers {
+		results[i] = fleetResult{ServerID: srv.ID, Name: srv.Name}
 		if !s.hub.Online(srv.ID) {
-			res.Error = "offline"
-			results = append(results, res)
+			results[i].Error = "offline"
 			continue
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
-		_, err := s.hub.Call(ctx, srv.ID, agentproto.TypeAgentUpdate, agentproto.Empty{})
-		cancel()
-		if err != nil {
-			res.Error = err.Error()
-		} else {
-			res.OK = true
-			res.Output = "update check requested"
-		}
-		results = append(results, res)
+		wg.Add(1)
+		go func(idx int, srv model.Server) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+			defer cancel()
+			if _, err := s.hub.Call(ctx, srv.ID, agentproto.TypeAgentUpdate, agentproto.Empty{}); err != nil {
+				results[idx].Error = err.Error()
+			} else {
+				results[idx].OK = true
+				results[idx].Output = "update check requested"
+			}
+		}(i, srv)
 	}
+	wg.Wait()
 	_ = s.st.AddEvent("ui", "agent.update_all", "", fmt.Sprintf("%d phones", len(results)))
 	writeJSON(w, 200, map[string]any{"results": results})
 }
@@ -104,35 +110,39 @@ func (s *Server) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	results := []fleetResult{}
-	for _, id := range ids {
+	results := make([]fleetResult, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
 		srv, err := s.st.GetServer(id)
 		if err != nil {
-			results = append(results, fleetResult{ServerID: id, Error: "not found"})
+			results[i] = fleetResult{ServerID: id, Error: "not found"}
 			continue
 		}
-		res := fleetResult{ServerID: id, Name: srv.Name}
+		results[i] = fleetResult{ServerID: id, Name: srv.Name}
 		if !s.hub.Online(id) {
-			res.Error = "offline"
-			results = append(results, res)
+			results[i].Error = "offline"
 			continue
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(body.TimeoutSec+10)*time.Second)
-		env, err := s.hub.Call(ctx, id, agentproto.TypeExec, agentproto.ExecRequest{
-			Command: command, TimeoutSec: body.TimeoutSec,
-		})
-		cancel()
-		if err != nil {
-			res.Error = err.Error()
-		} else {
+		wg.Add(1)
+		go func(idx int, serverID string) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(r.Context(), time.Duration(body.TimeoutSec+10)*time.Second)
+			defer cancel()
+			env, err := s.hub.Call(ctx, serverID, agentproto.TypeExec, agentproto.ExecRequest{
+				Command: command, TimeoutSec: body.TimeoutSec,
+			})
+			if err != nil {
+				results[idx].Error = err.Error()
+				return
+			}
 			var er agentproto.ExecResponse
 			_ = json.Unmarshal(env.Data, &er)
-			res.OK = er.ExitCode == 0
-			res.Output = er.Output
-			res.ExitCode = er.ExitCode
-		}
-		results = append(results, res)
+			results[idx].OK = er.ExitCode == 0
+			results[idx].Output = er.Output
+			results[idx].ExitCode = er.ExitCode
+		}(i, id)
 	}
+	wg.Wait()
 	_ = s.st.AddEvent("ui", "fleet.exec", "", fmt.Sprintf("%s on %d phone(s)", command, len(results)))
 	writeJSON(w, 200, map[string]any{"results": results})
 }
@@ -147,8 +157,8 @@ func (s *Server) handleRetireServer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		PurgeAddons bool `json:"purgeAddons"`
 	}
-	if r.ContentLength != 0 {
-		if err := readJSON(r, &body, 1<<16); err != nil {
+	if r.ContentLength != 0 && r.Body != nil {
+		if err := readJSON(r, &body, 1<<16); err != nil && !errors.Is(err, io.EOF) {
 			apiErr(w, 400, err)
 			return
 		}
@@ -193,6 +203,24 @@ func (s *Server) handleRetireServer(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue
 			}
+			// Only destroy the entire addon when this phone owns the primary.
+			// For a standby or demoted copy, purge only this phone's placement
+			// so the live primary on another phone is never touched.
+			isPrimary := pl.Role == "primary" || pl.Role == "" || a.PinnedServer == id
+			if !isPrimary {
+				if s.hub.Online(id) {
+					callCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+					_, _ = s.hub.Call(callCtx, id, agentproto.TypeAddonControl,
+						agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete", PurgeData: true})
+					cancel()
+				}
+				if err := s.st.DeleteAddonPlacement(a.ID, id); err != nil {
+					apiErr(w, 500, fmt.Errorf("remove standby placement for %s: %w", a.Name, err))
+					return
+				}
+				_ = s.st.AddEvent("ui", "addon.placement_delete", a.ID, id+" (server retired)")
+				continue
+			}
 			if err := s.deleteAddon(r.Context(), a, true); err != nil {
 				apiErr(w, 500, fmt.Errorf("delete %s: %w", a.Name, err))
 				return
@@ -205,6 +233,10 @@ func (s *Server) handleRetireServer(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 500, err)
 		return
 	}
+	for _, suffix := range []string{":offline", ":temp", ":battery", ":disk"} {
+		_, _ = s.st.ResolveAlert("server:" + id + suffix)
+	}
 	_ = s.st.AddEvent("ui", "server.retire", id, serverLabel(srv))
+	s.triggerReconcile()
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

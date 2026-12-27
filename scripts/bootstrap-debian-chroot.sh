@@ -179,17 +179,17 @@ if [ ! -f "$BIN" ]; then
     *) die "unsupported architecture: $(uname -m)" ;;
   esac
   say "downloading agent for linux/$ARCH inside Debian"
-  chroot "$ROOT" /bin/sh -c "curl -fsSL -H 'Authorization: Bearer $TOKEN' '$SERVER/download/agent?arch=$ARCH' -o '$INNER/bin/phleet-agent.tmp'" \
+  chroot "$ROOT" /bin/sh -c 'curl -fsSL -H "Authorization: Bearer $1" "$2/download/agent?arch=$3" -o "$4/bin/phleet-agent.tmp"' -- "$TOKEN" "$SERVER" "$ARCH" "$INNER" \
     || die "download failed; pass --binary with a pushed phleet-agent-linux-$ARCH"
   mv "$BIN.tmp" "$BIN"
 fi
 chmod 755 "$BIN"
 chroot "$ROOT" chown "$USER_NAME:$USER_NAME" "$INNER/bin/phleet-agent"
 
-if ! chroot "$ROOT" /bin/sh -c "$INNER/bin/phleet-agent --version" >/dev/null 2>&1; then
+if ! chroot "$ROOT" /bin/sh -c '"$1/bin/phleet-agent" --version' -- "$INNER" >/dev/null 2>&1; then
   die "$BIN is not a working agent binary (wrong architecture?)"
 fi
-say "agent $(chroot "$ROOT" /bin/sh -c "$INNER/bin/phleet-agent --version")"
+say "agent $(chroot "$ROOT" /bin/sh -c '"$1/bin/phleet-agent" --version' -- "$INNER")"
 
 umask 077
 sq() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
@@ -198,10 +198,12 @@ PHLEET_URL='$(sq "$SERVER")'
 PHLEET_NAME='$(sq "$NAME")'
 EOF
 chmod 600 "$HOST_DIR/agent.env"
-printf '%s\n' "$TOKEN" > "$HOST_DIR/agent.token"
-chmod 600 "$HOST_DIR/agent.token"
+if [ ! -s "$HOST_DIR/agent.token" ]; then
+  printf '%s\n' "$TOKEN" > "$HOST_DIR/agent.token"
+  chmod 600 "$HOST_DIR/agent.token"
+fi
 if [ ! -s "$HOST_DIR/state/update.pub" ]; then
-  chroot "$ROOT" /bin/sh -c "mkdir -p '$INNER/state' && curl -fsSL -H 'Authorization: Bearer $TOKEN' '$SERVER/download/update.pub' -o '$INNER/state/update.pub'" 2>/dev/null || true
+  chroot "$ROOT" /bin/sh -c 'mkdir -p "$1/state" && curl -fsSL "$2/download/update.pub" -o "$1/state/update.pub"' -- "$INNER" "$SERVER" 2>/dev/null || true
   chroot "$ROOT" chown "$USER_NAME:$USER_NAME" "$INNER/state/update.pub" 2>/dev/null || true
   chmod 644 "$HOST_DIR/state/update.pub" 2>/dev/null || true
 fi

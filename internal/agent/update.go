@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -89,7 +90,7 @@ func (a *Agent) checkForUpdate(ctx context.Context) error {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&m); err != nil {
 		return err
 	}
-	if m.Version == "" || m.Version == config.Version {
+	if m.Version == "" || !isNewerVersion(m.Version, config.Version) {
 		return nil
 	}
 	sig, err := base64.StdEncoding.DecodeString(m.Signature)
@@ -103,7 +104,42 @@ func (a *Agent) checkForUpdate(ctx context.Context) error {
 	if m.Arch != arch {
 		return fmt.Errorf("update arch %q does not match %q", m.Arch, arch)
 	}
+	// Do not follow arbitrary unsigned manifest URLs.
+	m.URL = "/download/agent?arch=" + url.QueryEscape(arch)
 	return a.applyUpdate(ctx, m)
+}
+
+func isNewerVersion(candidate, current string) bool {
+	parse := func(v string) ([3]int, bool) {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+		if idx := strings.IndexAny(v, "-+"); idx >= 0 {
+			v = v[:idx]
+		}
+		parts := strings.Split(v, ".")
+		if len(parts) < 2 || len(parts) > 3 {
+			return [3]int{}, false
+		}
+		var out [3]int
+		for i, p := range parts {
+			n, err := strconv.Atoi(p)
+			if err != nil || n < 0 {
+				return [3]int{}, false
+			}
+			out[i] = n
+		}
+		return out, true
+	}
+	a, okA := parse(candidate)
+	b, okB := parse(current)
+	if !okA || !okB {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return false
 }
 
 func (a *Agent) applyUpdate(ctx context.Context, m updateManifest) error {

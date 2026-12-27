@@ -122,9 +122,15 @@ func (s *staticServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resolved, err := filepath.EvalSymlinks(full)
-	if err == nil && !withinDir(s.root, resolved) {
-		http.NotFound(w, r)
-		return
+	if err == nil {
+		if !withinDir(s.root, resolved) {
+			http.NotFound(w, r)
+			return
+		}
+		if resolvedRel, rerr := filepath.Rel(s.root, resolved); rerr != nil || !safeStaticPath(filepath.ToSlash(resolvedRel)) {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	if err != nil {
 		s.notFoundOrIndex(w, r, rel)

@@ -245,7 +245,7 @@ func (s *Server) markOffline(id string) {
 }
 
 func (s *Server) handleAgentDownload(w http.ResponseWriter, r *http.Request) {
-	if !s.agentTokenAuthed(r) {
+	if !s.agentHTTPAuthed(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
