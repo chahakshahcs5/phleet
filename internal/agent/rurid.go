@@ -810,7 +810,10 @@ func buildRuriArgs(dataDir, mount, rootfs string, oci *ociRuntimeConfig, reqEnv 
 	if oci != nil && oci.WorkingDir != "" && oci.WorkingDir[0] == '/' && !strings.Contains(oci.WorkingDir, "..") {
 		wd = oci.WorkingDir
 	}
-	args := []string{"-w", "-W", wd, "-m", dataDir, mount}
+	// Keep CAP_NET_RAW so Android kernels with CONFIG_ANDROID_PARANOID_NETWORK
+	// allow AF_INET sockets inside ruri containers while keeping all other
+	// privileged capabilities dropped.
+	args := []string{"-k", "cap_net_raw", "-w", "-W", wd, "-m", dataDir, mount}
 
 	mergedEnv := map[string]string{}
 	if oci != nil {

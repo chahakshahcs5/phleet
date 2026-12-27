@@ -93,7 +93,7 @@ func TestBuildRuriArgs(t *testing.T) {
 	got := buildRuriArgs("/host/data", "/data", "/host/rootfs", oci, map[string]string{"FOO": "new"}, nil)
 	joined := strings.Join(got, " ")
 	for _, want := range []string{
-		"-w -W /app -m /host/data /data",
+		"-k cap_net_raw -w -W /app -m /host/data /data",
 		"-e FOO new",
 		"-e NGINX_VERSION 1.27.5",
 		"/host/rootfs /docker-entrypoint.sh nginx -g daemon off;",
