@@ -238,10 +238,13 @@ if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && [ -d "$ROOTFS" ]; 
   exec ruri -m "$HOST_DATA" "$MOUNT"%[6]s "$ROOTFS"%[9]s
 fi
 if command -v udocker >/dev/null 2>&1; then
+  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.
+  unset LD_PRELOAD
   if command -v proot >/dev/null 2>&1; then
     export UDOCKER_USE_PROOT_EXECUTABLE="$(command -v proot)"
   fi
-  exec udocker run --hostenv -v "$HOST_DATA:$MOUNT"%[7]s "$NAME"%[9]s
+  udocker setup --execmode=P2 "$NAME" >/dev/null 2>&1 || true
+  exec udocker run --publish="%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[7]s "$NAME"%[9]s
 fi
 if command -v docker >/dev/null 2>&1; then
   exec docker run --rm --name "$NAME" -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[9]s
