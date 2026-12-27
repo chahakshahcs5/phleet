@@ -66,9 +66,12 @@ type Engine struct {
 	Category      string   `json:"category,omitempty"`
 	Website       string   `json:"website,omitempty"`
 	Source        string   `json:"source,omitempty"`
-	Icon          string   `json:"icon,omitempty"`
-	Version       string   `json:"version,omitempty"`
-	Ingress       bool     `json:"ingress"`
+	Icon           string   `json:"icon,omitempty"`
+	Version        string   `json:"version,omitempty"`
+	Runtime        string   `json:"runtime,omitempty"`
+	COOPCOEP       bool     `json:"coopCoep,omitempty"`
+	ContainerImage string   `json:"containerImage,omitempty"`
+	Ingress        bool     `json:"ingress"`
 	Requires      []string `json:"requires,omitempty"`
 	Package       string   `json:"package"`
 	AptPackage    string   `json:"aptPackage,omitempty"`

@@ -64,6 +64,18 @@ func TestStaticServerServesFiles(t *testing.T) {
 	}
 }
 
+func TestStaticServerCOOPCOEPHeaders(t *testing.T) {
+	s := testStaticServer(t, map[string]string{"index.html": "wasm"}, false)
+	s.coopCoep = true
+	rec := staticRequest(s, http.MethodGet, "/")
+	if rec.Header().Get("Cross-Origin-Opener-Policy") != "same-origin" {
+		t.Fatalf("missing COOP header: %q", rec.Header().Get("Cross-Origin-Opener-Policy"))
+	}
+	if rec.Header().Get("Cross-Origin-Embedder-Policy") != "require-corp" {
+		t.Fatalf("missing COEP header: %q", rec.Header().Get("Cross-Origin-Embedder-Policy"))
+	}
+}
+
 func TestStaticServerSPAFallback(t *testing.T) {
 	s := testStaticServer(t, map[string]string{"index.html": "spa", "app.js": "js"}, true)
 	if rec := staticRequest(s, http.MethodGet, "/dashboard"); rec.Code != 200 || rec.Body.String() != "spa" {

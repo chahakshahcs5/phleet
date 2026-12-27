@@ -397,11 +397,15 @@ type staticBinary struct {
 	pattern string
 	zip     bool
 	gz      bool // the URL is a single gzip-compressed binary
+	xz      bool // the URL is a .tar.xz archive
 	raw     bool // the URL is the binary itself, not an archive
 }
 
 func staticInstall(s staticBinary) func(Params) string {
 	extract := fmt.Sprintf("tar -xzf archive\nSRC=\"$(find . -type f -name %s | head -n 1)\"", shq(s.pattern))
+	if s.xz {
+		extract = fmt.Sprintf("tar -xJf archive\nSRC=\"$(find . -type f -name %s | head -n 1)\"", shq(s.pattern))
+	}
 	if s.zip {
 		extract = fmt.Sprintf(`if ! command -v unzip >/dev/null 2>&1 && command -v pkg >/dev/null 2>&1; then
   pkg install -y unzip >/dev/null 2>&1 || true

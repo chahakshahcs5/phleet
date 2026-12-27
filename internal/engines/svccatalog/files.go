@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -157,6 +160,197 @@ func init() {
 			Run: func(p Params) string {
 				return fmt.Sprintf("exec miniserve -i 127.0.0.1 -p %d --enable-tar --enable-zip -- %s",
 					port(p), shq(p.DataDir+"/files"))
+			},
+		},
+		Spec{
+			ID:          "sftpgo",
+			Name:        "SFTPGo",
+			Summary:     "Full-featured HTTP/WebDAV/SFTP file server with web admin and client UI on SQLite.",
+			Category:    "files",
+			Website:     "https://sftpgo.com",
+			Source:      "https://github.com/drakkan/sftpgo",
+			Icon:        "folder",
+			Version:     "v2.8.0",
+			Binaries:    []string{"sftpgo"},
+			MinRAMMB:    48,
+			DefaultPort: 8080,
+			StopTimeout: 25,
+			HealthPath:  "/healthz",
+			EnvKey:      "SFTPGO_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarXz,
+				Name:    "sftpgo",
+				Arm64:   "https://github.com/drakkan/sftpgo/releases/download/v2.8.0/sftpgo_v2.8.0_linux_arm64.tar.xz",
+				Amd64:   "https://github.com/drakkan/sftpgo/releases/download/v2.8.0/sftpgo_v2.8.0_linux_x86_64.tar.xz",
+				Pattern: "sftpgo",
+			},
+			Init: func(p Params) string {
+				return fmt.Sprintf("mkdir -p %s %s\n", shq(p.DataDir+"/data"), shq(p.DataDir+"/config"))
+			},
+			Run: func(p Params) string {
+				return fmt.Sprintf("SFTPGO_HTTPD__BINDINGS__0__ADDRESS=127.0.0.1 SFTPGO_HTTPD__BINDINGS__0__PORT=%d SFTPGO_SFTPD__BINDINGS__0__PORT=0 SFTPGO_DATA_PROVIDER__DRIVER=sqlite SFTPGO_DATA_PROVIDER__NAME=%s SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN=1 SFTPGO_DEFAULT_ADMIN_USERNAME=%s SFTPGO_DEFAULT_ADMIN_PASSWORD=%s exec sftpgo serve -c %s -l %s",
+					port(p), shq(p.DataDir+"/data/sftpgo.db"), shq(p.User), shq(p.Password), shq(p.DataDir+"/config"), shq(p.DataDir+"/sftpgo.log"))
+			},
+		},
+		Spec{
+			ID:          "pairdrop",
+			Name:        "PairDrop",
+			Summary:     "Local AirDrop-style peer-to-peer file sharing over WebRTC (container runtime required).",
+			Category:    "files",
+			Website:     "https://pairdrop.net",
+			Source:      "https://github.com/schlagmichdoch/PairDrop",
+			Icon:        "share",
+			Version:     "1.11.3",
+			Runtime:     "container",
+			NoBackup:    true,
+			MinRAMMB:    48,
+			DefaultPort: 3000,
+			StopTimeout: 20,
+			EnvKey:      "PAIRDROP_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "pairdrop",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/pairdrop:1.11.3",
+				ContainerPort: 3000,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"PORT":        strconv.Itoa(port(p)),
+						"WS_FALLBACK": "true",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "cyberchef",
+			Name:        "CyberChef",
+			Summary:     "GCHQ's cyber Swiss Army knife for encryption, encoding, compression and data/file analysis (100% client-side).",
+			Category:    "files",
+			Website:     "https://gchq.github.io/CyberChef/",
+			Source:      "https://github.com/gchq/CyberChef",
+			Icon:        "wrench",
+			Version:     "v11.7.0",
+			Runtime:     "static",
+			MinRAMMB:    0,
+			DefaultPort: 8080,
+			StopTimeout: 10,
+			EnvKey:      "CYBERCHEF_URL",
+			Artifact: Artifact{
+				Mode:      InstallStatic,
+				Name:      "cyberchef",
+				StaticURL: "https://github.com/gchq/CyberChef/releases/download/v11.7.0/CyberChef_2380912b8dc8bff57db7bee5826f03ce1ea9cbba.zip",
+				StaticZip: true,
+			},
+		},
+		Spec{
+			ID:          "ittools",
+			Name:        "IT-Tools",
+			Summary:     "Collection of 100+ client-side developer, text, crypto, image and file utilities (zero phone CPU/RAM).",
+			Category:    "files",
+			Website:     "https://sharevb-it-tools.vercel.app",
+			Source:      "https://github.com/sharevb/it-tools",
+			Icon:        "wrench",
+			Version:     "v2026.11.22",
+			Runtime:     "static",
+			MinRAMMB:    0,
+			DefaultPort: 8080,
+			StopTimeout: 10,
+			EnvKey:      "ITTOOLS_URL",
+			Artifact: Artifact{
+				Mode:      InstallStatic,
+				Name:      "ittools",
+				StaticURL: "https://github.com/sharevb/it-tools/releases/download/v2026.11.22/it-tools-2026.11.22.zip",
+				StaticZip: true,
+			},
+		},
+		Spec{
+			ID:          "convertx",
+			Name:        "ConvertX",
+			Summary:     "Self-hosted universal file converter supporting 1,000+ image, video, audio, PDF, 3D and document formats (container runtime required).",
+			Category:    "files",
+			Website:     "https://github.com/C4illin/ConvertX",
+			Source:      "https://github.com/C4illin/ConvertX",
+			Icon:        "refresh",
+			Version:     "main",
+			Runtime:     "container",
+			MinRAMMB:    256,
+			DefaultPort: 3000,
+			StopTimeout: 30,
+			EnvKey:      "CONVERTX_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "convertx",
+			},
+			Container: &ContainerSpec{
+				Image:         "c4illin/convertx:main",
+				ContainerPort: 3000,
+				DataMount:     "/app/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"JWT_SECRET":  p.Password,
+						"HTTP_ALLOWED": "true",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "pingvinshare",
+			Name:        "Pingvin Share",
+			Summary:     "Self-hosted file sharing platform with expiring links, passwords and reverse shares (WeTransfer alternative; container runtime required).",
+			Category:    "files",
+			Website:     "https://stonith404.github.io/pingvin-share/",
+			Source:      "https://github.com/stonith404/pingvin-share",
+			Icon:        "share",
+			Version:     "v1.13.0",
+			Runtime:     "container",
+			MinRAMMB:    192,
+			DefaultPort: 3000,
+			StopTimeout: 30,
+			EnvKey:      "PINGVINSHARE_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "pingvinshare",
+			},
+			Container: &ContainerSpec{
+				Image:         "stonith404/pingvin-share:v1.13.0",
+				ContainerPort: 3000,
+				DataMount:     "/opt/app/backend/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"PORT": strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "dumbdrop",
+			Name:        "DumbDrop",
+			Summary:     "Simple drag-and-drop file upload box with clean web UI (container runtime required).",
+			Category:    "files",
+			Website:     "https://github.com/DumbWareio/DumbDrop",
+			Source:      "https://github.com/DumbWareio/DumbDrop",
+			Icon:        "upload",
+			Version:     "latest",
+			Runtime:     "container",
+			MinRAMMB:    48,
+			DefaultPort: 3000,
+			StopTimeout: 20,
+			EnvKey:      "DUMBDROP_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "dumbdrop",
+			},
+			Container: &ContainerSpec{
+				Image:         "dumbwareio/dumbdrop:latest",
+				ContainerPort: 3000,
+				DataMount:     "/app/uploads",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"PORT": strconv.Itoa(port(p)),
+					}
+				},
 			},
 		},
 	)

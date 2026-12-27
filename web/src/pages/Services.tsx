@@ -8,7 +8,9 @@ import {
   Code2,
   ExternalLink,
   FolderOpen,
+  FileText,
   LayoutDashboard,
+  Lock,
   Music,
   NotebookPen,
   Package,
@@ -20,8 +22,10 @@ import {
   Shield,
   Square,
   StickyNote,
+  Users,
   Wallet,
   Workflow,
+  Box,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -64,6 +68,14 @@ function categoryIcon(category?: string, size = 14) {
       return <Wallet size={size} />
     case 'networking':
       return <Shield size={size} />
+    case 'social':
+      return <Users size={size} />
+    case 'pdf':
+      return <FileText size={size} />
+    case 'security':
+      return <Lock size={size} />
+    case 'creative':
+      return <Box size={size} />
     default:
       return <Boxes size={size} />
   }
@@ -99,6 +111,14 @@ function categoryLabel(category?: string) {
       return 'finance'
     case 'networking':
       return 'networking'
+    case 'social':
+      return 'social'
+    case 'pdf':
+      return 'PDF tools'
+    case 'security':
+      return 'passwords & security'
+    case 'creative':
+      return '3D & creative'
     default:
       return category || 'service'
   }
@@ -347,6 +367,11 @@ function EngineCard({ engine, online, onInstall }: { engine: EngineInfo; online:
       </div>
       <p className="mt-2 min-h-[2.5rem] flex-1 text-[10px] leading-relaxed text-zinc-500">{engine.summary}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-zinc-600">
+        {engine.runtime === 'static' ? (
+          <Badge tone="good">static / wasm</Badge>
+        ) : engine.runtime === 'container' ? (
+          <Badge tone="warn">container</Badge>
+        ) : null}
         <span className="rounded bg-zinc-800/70 px-1.5 py-0.5 font-mono">{engine.minRamMb} MB</span>
         <span className="rounded bg-zinc-800/70 px-1.5 py-0.5 font-mono">:{engine.defaultPort}</span>
         {engine.website ? (
@@ -486,8 +511,11 @@ function InstallService({
             </div>
             <p className="mt-1 text-[10px] leading-relaxed text-zinc-500">{selected.summary}</p>
             <p className="mt-1 text-[10px] text-zinc-600">
-              ~{selected.minRamMb} MB RAM · first install downloads the release. Open the service URL afterwards to
-              finish its first-run setup.
+              {selected.runtime === 'static'
+                ? 'Static/WASM app — served directly by the agent with ~0 MB phone RAM. All processing runs in your browser.'
+                : selected.runtime === 'container'
+                  ? `OCI container (${selected.containerImage || 'image'}) — requires rurima+ruri (rooted phone), proot+udocker (non-root Termux), or docker/podman.`
+                  : `~${selected.minRamMb} MB RAM · first install downloads the release. Open the service URL afterwards to finish its first-run setup.`}
             </p>
           </div>
         ) : null}

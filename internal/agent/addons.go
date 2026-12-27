@@ -188,7 +188,16 @@ func (a *Agent) addonDir(dir string) (string, error) {
 }
 
 func engineInstalled(e *engines.Engine) bool {
-	if e == nil || len(e.Binaries) == 0 {
+	if e == nil {
+		return false
+	}
+	if e.Runtime == "static" {
+		return true
+	}
+	if e.Runtime == "container" {
+		return detectContainerRuntime() != ""
+	}
+	if len(e.Binaries) == 0 {
 		return false
 	}
 	for _, bin := range e.Binaries {
@@ -266,6 +275,10 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 	status("provisioning", "")
 
 	if !engineInstalled(eng) {
+		if eng.Runtime == "container" {
+			fail(fmt.Sprintf("%s requires a container runtime (install rurima+ruri on rooted phones, or proot+udocker on non-root Termux, or docker/podman on Linux)", eng.Name))
+			return
+		}
 		if eng.Install == nil && a.pkgManager == "" {
 			fail(fmt.Sprintf("%s is not installed and no package manager is available on this device", eng.Name))
 			return
@@ -387,6 +400,12 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		DeployStatus: "starting",
 		UpdatedAt:    time.Now().Unix(),
 	}
+	if eng.Runtime == "static" {
+		appSpec.Kind = "static"
+		appSpec.StaticDir = "www"
+		appSpec.COOPCOEP = eng.COOPCOEP
+		appSpec.StartCmd = ""
+	}
 	if err := a.startProcess(p, appSpec); err != nil {
 		fail("could not start: " + err.Error())
 		return
@@ -396,7 +415,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 	if err := a.waitAddonHealthy(ctx, spec.Port, appSpec.HealthCmd, 90*time.Second, func() bool {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.cmd != nil || eng.Embedded
+		return p.cmd != nil || eng.Embedded || p.static != nil
 	}); err != nil {
 		a.stopProcess(p)
 		fail("health check failed: " + err.Error())

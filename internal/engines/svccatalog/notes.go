@@ -5,6 +5,26 @@ import "fmt"
 func init() {
 	register(
 		Spec{
+			ID:          "markdownit",
+			Name:        "markdown-it",
+			Summary:     "Fast live Markdown editor, parser and HTML previewer running 100% client-side (~0 MB phone RAM).",
+			Category:    "notes",
+			Website:     "https://markdown-it.github.io",
+			Source:      "https://github.com/markdown-it/markdown-it",
+			Icon:        "notebook",
+			Version:     "gh-pages",
+			Runtime:     "static",
+			MinRAMMB:    0,
+			DefaultPort: 8080,
+			StopTimeout: 10,
+			EnvKey:      "MARKDOWNIT_URL",
+			Artifact: Artifact{
+				Mode:      InstallStatic,
+				Name:      "markdownit",
+				StaticURL: "https://codeload.github.com/markdown-it/markdown-it/tar.gz/refs/heads/gh-pages",
+			},
+		},
+		Spec{
 			ID:          "memos",
 			Name:        "Memos",
 			Summary:     "Lightweight, self-hosted note-taking and knowledge base with tags and Markdown.",

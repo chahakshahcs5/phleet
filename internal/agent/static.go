@@ -21,12 +21,13 @@ import (
 // process. Requests are confined to the release root, and dotfiles (including
 // .git and .env) are never served.
 type staticServer struct {
-	root string
-	port int
-	ln   net.Listener
-	srv  *http.Server
-	spa  bool
-	done chan struct{}
+	root     string
+	port     int
+	ln       net.Listener
+	srv      *http.Server
+	spa      bool
+	coopCoep bool
+	done     chan struct{}
 }
 
 // resolveStaticRoot maps the configured publish directory to a real path that
@@ -55,6 +56,10 @@ func resolveStaticRoot(releaseDir, staticDir string) (string, error) {
 }
 
 func startStaticServer(root string, port int) (*staticServer, error) {
+	return startStaticServerOpts(root, port, false)
+}
+
+func startStaticServerOpts(root string, port int, coopCoep bool) (*staticServer, error) {
 	if port <= 0 || port > 65535 {
 		return nil, fmt.Errorf("invalid static port %d", port)
 	}
@@ -77,7 +82,7 @@ func startStaticServer(root string, port int) (*staticServer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on static port %d: %w", port, err)
 	}
-	s := &staticServer{root: resolved, port: port, ln: ln, done: make(chan struct{})}
+	s := &staticServer{root: resolved, port: port, ln: ln, coopCoep: coopCoep, done: make(chan struct{})}
 	if st, err := os.Stat(filepath.Join(resolved, "index.html")); err == nil && !st.IsDir() {
 		s.spa = true
 	}
@@ -107,6 +112,10 @@ func (s *staticServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if s.coopCoep {
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+	}
 
 	rel := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 	if rel == "" {

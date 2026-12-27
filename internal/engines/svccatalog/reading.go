@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -111,6 +114,122 @@ func init() {
 			Run: func(p Params) string {
 				return fmt.Sprintf("exec yarr -addr 127.0.0.1:%d -db %s",
 					port(p), shq(p.DataDir+"/yarr.db"))
+			},
+		},
+		Spec{
+			ID:          "kavita",
+			Name:        "Kavita",
+			Summary:     "Fast self-hosted manga, comic, PDF and ebook reader server (container runtime required).",
+			Category:    "reading",
+			Website:     "https://www.kavitareader.com",
+			Source:      "https://github.com/Kareadita/Kavita",
+			Icon:        "book",
+			Version:     "0.9.2",
+			Runtime:     "container",
+			MinRAMMB:    192,
+			DefaultPort: 5000,
+			StopTimeout: 30,
+			EnvKey:      "KAVITA_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "kavita",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/kavita:0.9.2",
+				ContainerPort: 5000,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"TZ": "UTC",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "calibreweb",
+			Name:        "Calibre-Web",
+			Summary:     "Clean web interface for browsing, reading and downloading ebooks (container runtime required).",
+			Category:    "reading",
+			Website:     "https://github.com/janeczku/calibre-web",
+			Source:      "https://github.com/janeczku/calibre-web",
+			Icon:        "book",
+			Version:     "0.6.28",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 8083,
+			StopTimeout: 25,
+			EnvKey:      "CALIBREWEB_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "calibreweb",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/calibre-web:0.6.28",
+				ContainerPort: 8083,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"TZ": "UTC",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "freshrss",
+			Name:        "FreshRSS",
+			Summary:     "Feature-rich self-hosted RSS and Atom feed aggregator (container runtime required).",
+			Category:    "reading",
+			Website:     "https://freshrss.org",
+			Source:      "https://github.com/FreshRSS/FreshRSS",
+			Icon:        "rss",
+			Version:     "1.31.1",
+			Runtime:     "container",
+			MinRAMMB:    96,
+			DefaultPort: 80,
+			StopTimeout: 25,
+			EnvKey:      "FRESHRSS_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "freshrss",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/freshrss:1.31.1",
+				ContainerPort: 80,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"TZ": "UTC",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "linkding",
+			Name:        "Linkding",
+			Summary:     "Minimal, fast bookmark manager with tags, full-text search and page snapshots (container runtime required).",
+			Category:    "reading",
+			Website:     "https://linkding.link",
+			Source:      "https://github.com/sissbruecker/linkding",
+			Icon:        "bookmark",
+			Version:     "1.47.0-plus-alpine",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 9090,
+			StopTimeout: 20,
+			EnvKey:      "LINKDING_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "linkding",
+			},
+			Container: &ContainerSpec{
+				Image:         "sissbruecker/linkding:1.47.0-plus-alpine",
+				ContainerPort: 9090,
+				DataMount:     "/etc/linkding/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"LD_SERVER_PORT": strconv.Itoa(port(p)),
+					}
+				},
 			},
 		},
 	)

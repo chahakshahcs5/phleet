@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -29,6 +32,36 @@ func init() {
 			Run: func(p Params) string {
 				return fmt.Sprintf("EBK_SERVER_HTTP_ADDR=127.0.0.1 EBK_SERVER_HTTP_PORT=%d EBK_DATABASE_TYPE=sqlite3 EBK_DATABASE_DB_PATH=%s EBK_SECURITY_SECRET_KEY=%s exec ezbookkeeping server run",
 					port(p), shq(p.DataDir+"/ezbookkeeping.db"), shq(p.Password))
+			},
+		},
+		Spec{
+			ID:          "actualbudget",
+			Name:        "Actual Budget",
+			Summary:     "Local-first personal finance and envelope budgeting app (YNAB alternative; container runtime required).",
+			Category:    "finance",
+			Website:     "https://actualbudget.org",
+			Source:      "https://github.com/actualbudget/actual",
+			Icon:        "wallet",
+			Version:     "edge-alpine",
+			Runtime:     "container",
+			MinRAMMB:    96,
+			DefaultPort: 5006,
+			StopTimeout: 25,
+			EnvKey:      "ACTUALBUDGET_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "actualbudget",
+			},
+			Container: &ContainerSpec{
+				Image:         "actualbudget/actual-server:edge-alpine",
+				ContainerPort: 5006,
+				DataMount:     "/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"ACTUAL_HOSTNAME": "127.0.0.1",
+						"ACTUAL_PORT":     strconv.Itoa(port(p)),
+					}
+				},
 			},
 		},
 	)

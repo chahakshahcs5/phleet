@@ -5,6 +5,26 @@ import "fmt"
 func init() {
 	register(
 		Spec{
+			ID:          "sqliteviewer",
+			Name:        "SQLite Viewer",
+			Summary:     "Inspect, filter and query SQLite database files (.db/.sqlite) 100% client-side in your browser (~0 MB phone RAM).",
+			Category:    "dev",
+			Website:     "https://inloop.github.io/sqlite-viewer/",
+			Source:      "https://github.com/inloop/sqlite-viewer",
+			Icon:        "database",
+			Version:     "gh-pages",
+			Runtime:     "static",
+			MinRAMMB:    0,
+			DefaultPort: 8080,
+			StopTimeout: 10,
+			EnvKey:      "SQLITEVIEWER_URL",
+			Artifact: Artifact{
+				Mode:      InstallStatic,
+				Name:      "sqliteviewer",
+				StaticURL: "https://codeload.github.com/inloop/sqlite-viewer/tar.gz/refs/heads/gh-pages",
+			},
+		},
+		Spec{
 			ID:          "mailpit",
 			Name:        "Mailpit",
 			Summary:     "SMTP catch-all email testing server with web UI and API (Mailtrap alternative; one per phone, SMTP on 127.0.0.1:1025).",
@@ -423,6 +443,30 @@ func init() {
 			Run: func(p Params) string {
 				return fmt.Sprintf("ATHENS_PORT=127.0.0.1:%d ATHENS_STORAGE_TYPE=disk ATHENS_DISK_STORAGE_ROOT=%s exec athens",
 					port(p), shq(p.DataDir+"/storage"))
+			},
+		},
+		Spec{
+			ID:          "stalwart",
+			Name:        "Stalwart Mail",
+			Summary:     "All-in-one Rust mail & collaboration server (JMAP, IMAP, SMTP, CalDAV, CardDAV; container runtime required).",
+			Category:    "dev",
+			Website:     "https://stalw.art",
+			Source:      "https://github.com/stalwartlabs/stalwart",
+			Icon:        "mail",
+			Version:     "v1.3.2-alpine",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 8080,
+			StopTimeout: 30,
+			EnvKey:      "STALWART_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "stalwart",
+			},
+			Container: &ContainerSpec{
+				Image:         "stalwartlabs/stalwart:v1.3.2-alpine",
+				ContainerPort: 8080,
+				DataMount:     "/opt/stalwart-mail",
 			},
 		},
 	)

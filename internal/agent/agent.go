@@ -921,7 +921,7 @@ func probeCaps() map[string]any {
 		"git", "node", "npm", "pnpm", "yarn", "bun", "deno",
 		"python3", "pip3", "go", "rustc", "cargo", "java", "php", "ruby",
 		"tmux", "adb", "proot-distro", "cloudflared", "ffmpeg", "sqlite3", "sshd",
-		"docker", "podman", "mariadb", "psql", "redis-server", "nginx", "caddy",
+		"docker", "podman", "ruri", "rurima", "udocker", "proot", "mariadb", "psql", "redis-server", "nginx", "caddy",
 		"curl", "wget", "tar", "zip", "unzip",
 		"termux-battery-status", "termux-wake-lock",
 	}
@@ -932,12 +932,21 @@ func probeCaps() map[string]any {
 		}
 	}
 	installed := map[string]bool{}
+	containerRT := detectContainerRuntime()
 	for _, e := range engines.All() {
-		ok := len(e.Binaries) > 0
-		for _, bin := range e.Binaries {
-			if _, exists := lookTool(bin); !exists {
-				ok = false
-				break
+		var ok bool
+		switch e.Runtime {
+		case "static":
+			ok = true
+		case "container":
+			ok = containerRT != ""
+		default:
+			ok = len(e.Binaries) > 0
+			for _, bin := range e.Binaries {
+				if _, exists := lookTool(bin); !exists {
+					ok = false
+					break
+				}
 			}
 		}
 		installed[e.ID] = ok
@@ -979,8 +988,9 @@ func probeCaps() map[string]any {
 		"termuxApi":       found["termux-battery-status"],
 		"adb":             found["adb"],
 		"pkg":             hasPkg,
-		"tools":           found,
-		"engines":         installed,
+		"tools":            found,
+		"engines":          installed,
+		"containerRuntime": containerRT,
 		"thermalZones":    thermal,
 		"battery":         batteryErr == nil,
 		"chargeControl":   fileExists("/sys/class/power_supply/battery/input_current_limit"),

@@ -15,6 +15,15 @@ func init() {
 }
 
 func buildService(spec svccatalog.Spec) *Engine {
+	runtime := spec.Runtime
+	if runtime == "" {
+		switch spec.Artifact.Mode {
+		case svccatalog.InstallStatic:
+			runtime = "static"
+		case svccatalog.InstallContainer:
+			runtime = "container"
+		}
+	}
 	e := &Engine{
 		ID:            spec.ID,
 		Name:          spec.Name,
@@ -26,6 +35,8 @@ func buildService(spec svccatalog.Spec) *Engine {
 		Source:        spec.Source,
 		Icon:          spec.Icon,
 		Version:       spec.Version,
+		Runtime:       runtime,
+		COOPCOEP:      spec.COOPCOEP,
 		Ingress:       true,
 		Requires:      spec.Requires,
 		Binaries:      spec.Binaries,
@@ -43,6 +54,21 @@ func buildService(spec svccatalog.Spec) *Engine {
 		PostStart:     func(Params) string { return "" },
 		Env:           serviceEnv(spec.EnvKey),
 		Install:       buildInstall(spec.Artifact),
+	}
+	if runtime == "static" {
+		art := spec.Artifact
+		e.Binaries = nil
+		e.MinRAMMB = 0
+		e.Install = nil
+		e.Init = func(p Params) string { return staticBundleInit(art, p) }
+		e.Run = func(Params) string { return "" }
+	} else if runtime == "container" && spec.Container != nil {
+		cs := spec.Container
+		e.ContainerImage = cs.Image
+		e.Binaries = nil
+		e.Install = nil
+		e.Init = func(p Params) string { return containerPullScript(cs, p) }
+		e.Run = func(p Params) string { return containerRunScript(cs, p) }
 	}
 	if spec.HealthPath != "" {
 		e.Health = httpHealth(spec.HealthPath)
@@ -85,6 +111,7 @@ func buildInstall(a svccatalog.Artifact) func(Params) string {
 		pattern: a.Pattern,
 		zip:     a.Mode == svccatalog.InstallZip,
 		gz:      a.Mode == svccatalog.InstallGz,
+		xz:      a.Mode == svccatalog.InstallTarXz,
 		raw:     a.Mode == svccatalog.InstallRaw,
 	})
 }

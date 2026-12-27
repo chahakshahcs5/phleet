@@ -18,11 +18,14 @@ type Params struct {
 type InstallMode string
 
 const (
-	InstallTarGz InstallMode = "tar.gz"
-	InstallZip   InstallMode = "zip"
-	InstallGz    InstallMode = "gz"
-	InstallRaw   InstallMode = "raw"
-	InstallTree  InstallMode = "tree" // full archive tree + bin/ wrapper
+	InstallTarGz     InstallMode = "tar.gz"
+	InstallTarXz     InstallMode = "tar.xz"
+	InstallZip       InstallMode = "zip"
+	InstallGz        InstallMode = "gz"
+	InstallRaw       InstallMode = "raw"
+	InstallTree      InstallMode = "tree"      // full archive tree + bin/ wrapper
+	InstallStatic    InstallMode = "static"    // static/WASM web dist served by agent
+	InstallContainer InstallMode = "container" // OCI image via ruri/rurima, udocker, docker or podman
 )
 
 // Artifact describes the prebuilt Linux release download for a service.
@@ -32,6 +35,24 @@ type Artifact struct {
 	Arm64   string
 	Amd64   string
 	Pattern string
+	// StaticURL is used by InstallStatic for architecture-independent web bundles.
+	StaticURL string
+	// StaticZip marks StaticURL as a .zip archive instead of .tar.gz.
+	StaticZip bool
+}
+
+// ContainerSpec describes an OCI container-backed service.
+type ContainerSpec struct {
+	// Image is the OCI image reference (e.g. "vaultwarden/server:1.38.0").
+	Image string
+	// ContainerPort is the TCP port the process inside the container listens on.
+	ContainerPort int
+	// DataMount is the persistent directory inside the container mapped to p.DataDir/data.
+	DataMount string
+	// Cmd optionally overrides the image command/entrypoint arguments.
+	Cmd []string
+	// Env returns environment variables injected into the container.
+	Env func(Params) map[string]string
 }
 
 // Spec describes one self-hosted catalogue service.
@@ -44,6 +65,10 @@ type Spec struct {
 	Source      string
 	Icon        string
 	Version     string
+	// Runtime selects how the service executes: ""/"binary" (default), "static", or "container".
+	Runtime     string
+	// COOPCOEP sends Cross-Origin-Opener-Policy/Embedder-Policy headers for WASM SharedArrayBuffer apps.
+	COOPCOEP    bool
 	Binaries    []string
 	MinRAMMB    int
 	DefaultPort int
@@ -53,6 +78,7 @@ type Spec struct {
 	EnvKey      string
 	HealthPath  string
 	Artifact    Artifact
+	Container   *ContainerSpec
 	Init        func(Params) string
 	Run         func(Params) string
 }

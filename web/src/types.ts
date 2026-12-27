@@ -10,6 +10,7 @@ export interface ServerCaps {
   ip?: string
   sshPort?: string
   engines?: Record<string, boolean>
+  containerRuntime?: string
   tools?: Record<string, boolean>
   thermalZones?: number
   battery?: boolean
@@ -221,6 +222,9 @@ export interface EngineInfo {
   source?: string
   icon?: string
   version?: string
+  runtime?: 'binary' | 'static' | 'container' | string
+  coopCoep?: boolean
+  containerImage?: string
   ingress: boolean
   requires?: string[]
   package: string

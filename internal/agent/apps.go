@@ -61,6 +61,7 @@ type AppSpec struct {
 	StartCmd     string            `json:"startCmd"`
 	HealthPath   string            `json:"healthPath"`
 	StaticDir    string            `json:"staticDir,omitempty"`
+	COOPCOEP     bool              `json:"coopCoep,omitempty"`
 	HealthCmd    string            `json:"healthCmd,omitempty"`
 	LagCmd       string            `json:"lagCmd,omitempty"`
 	LeaseSeconds int               `json:"leaseSeconds,omitempty"`
@@ -402,7 +403,7 @@ func (a *Agent) spawnStatic(p *appProcess, spec AppSpec) error {
 	if err != nil {
 		return err
 	}
-	server, err := startStaticServer(root, spec.InternalPort)
+	server, err := startStaticServerOpts(root, spec.InternalPort, spec.COOPCOEP)
 	if err != nil {
 		return err
 	}

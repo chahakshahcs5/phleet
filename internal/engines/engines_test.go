@@ -256,6 +256,100 @@ func TestServiceCatalogue(t *testing.T) {
 	}
 }
 
+func TestExtendedCatalogAndRuntimes(t *testing.T) {
+	p := Params{DataDir: "/home/u/phleet/data/svc", Port: 4200, User: "admin", Password: "secret"}
+
+	// Native binary services (social + files .tar.xz).
+	for _, id := range []string{"gotosocial", "sftpgo"} {
+		e, ok := Get(id)
+		if !ok {
+			t.Fatalf("binary service %q missing", id)
+		}
+		if !e.Service || e.Kind != KindService || e.Install == nil || e.Run == nil {
+			t.Fatalf("binary service %q incomplete: %+v", id, e)
+		}
+		combined := e.Init(p) + "\n" + e.Run(p)
+		if !strings.Contains(combined, "127.0.0.1") || !strings.Contains(combined, "4200") {
+			t.Fatalf("%s must bind loopback on allocated port:\n%s", id, combined)
+		}
+	}
+	sftpgo, _ := Get("sftpgo")
+	if got := sftpgo.Install(p); !strings.Contains(got, "tar -xJf archive") {
+		t.Fatalf("sftpgo must use tar -xJf for .tar.xz:\n%s", got)
+	}
+
+	// Static/WASM services require zero phone binaries/RAM and extract into www/.
+	zipStatic := map[string]bool{
+		"bentopdf": true, "pdfjs": true, "keeweb": true, "online3dviewer": true,
+		"cyberchef": true, "ittools": true,
+	}
+	for _, id := range []string{
+		"bentopdf", "pdfjs", "keeweb", "online3dviewer", "cyberchef", "ittools",
+		"minipaint", "piskel", "pixelorama", "wickeditor", "svgomg", "jsfxr", "texgen", "sqliteviewer",
+		"diagon", "cubicbezier", "contrastratio", "fettepalette", "svgurlencoder",
+		"glslcanvas", "fieldplay", "cityroads", "revealjs", "markdownit",
+	} {
+		e, ok := Get(id)
+		if !ok {
+			t.Fatalf("static service %q missing", id)
+		}
+		if e.Runtime != "static" || e.MinRAMMB != 0 || e.Install != nil || len(e.Binaries) != 0 {
+			t.Fatalf("static service %q has wrong runtime config: %+v", id, e)
+		}
+		initScript := e.Init(p)
+		if !strings.Contains(initScript, "/www") {
+			t.Fatalf("static service %q init must extract to /www:\n%s", id, initScript)
+		}
+		if zipStatic[id] && !strings.Contains(initScript, "unzip -q archive") {
+			t.Fatalf("static zip service %q init must unzip:\n%s", id, initScript)
+		}
+		if !zipStatic[id] && !strings.Contains(initScript, "tar -xzf archive") {
+			t.Fatalf("static tar.gz service %q init must untar:\n%s", id, initScript)
+		}
+	}
+	bento, _ := Get("bentopdf")
+	if !bento.COOPCOEP {
+		t.Fatal("bentopdf must enable COOP/COEP headers for WASM SharedArrayBuffer")
+	}
+	pixelorama, _ := Get("pixelorama")
+	if !pixelorama.COOPCOEP {
+		t.Fatal("pixelorama must enable COOP/COEP headers for Godot WASM SharedArrayBuffer")
+	}
+	pdfjs, _ := Get("pdfjs")
+	if !strings.Contains(pdfjs.Init(p), "web/viewer.html") {
+		t.Fatal("pdfjs init must include web/viewer.html fallback")
+	}
+
+	// Container services support ruri/rurima (root), udocker+proot (non-root), docker and podman.
+	for _, id := range []string{
+		"stirlingpdf", "vaultwarden", "manyfold", "drawio", "excalidraw", "omnitools",
+		"pairdrop", "pigallery2", "imgproxy", "audiobookshelf",
+		"convertx", "pingvinshare", "dumbdrop", "owncast",
+		"kavita", "calibreweb", "freshrss", "linkding",
+		"actualbudget", "donetick", "stalwart",
+	} {
+		e, ok := Get(id)
+		if !ok {
+			t.Fatalf("container service %q missing", id)
+		}
+		if e.Runtime != "container" || e.ContainerImage == "" || e.Install != nil {
+			t.Fatalf("container service %q has wrong runtime config: %+v", id, e)
+		}
+		pull := e.Init(p)
+		for _, want := range []string{"rurima pull -d -a", "udocker pull", "UDOCKER_USE_PROOT_EXECUTABLE", "docker pull", "podman pull", e.ContainerImage} {
+			if !strings.Contains(pull, want) {
+				t.Fatalf("container service %q pull script missing %q:\n%s", id, want, pull)
+			}
+		}
+		run := e.Run(p)
+		for _, want := range []string{`exec ruri -m "$HOST_DATA" "$MOUNT"`, "exec udocker run --hostenv", "127.0.0.1:4200:"} {
+			if !strings.Contains(run, want) {
+				t.Fatalf("container service %q run script missing %q:\n%s", id, want, run)
+			}
+		}
+	}
+}
+
 func TestInstallScriptForPackageManagers(t *testing.T) {
 	pg, _ := Get("postgres")
 	redis, _ := Get("redis")
