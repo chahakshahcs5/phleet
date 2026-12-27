@@ -1,10 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Activity,
+  BarChart3,
   Bell,
   Boxes,
   Clipboard,
+  Code2,
   ExternalLink,
   FolderOpen,
+  LayoutDashboard,
   Music,
   NotebookPen,
   Package,
@@ -13,8 +17,11 @@ import {
   RotateCw,
   Rss,
   Search,
+  Shield,
   Square,
   StickyNote,
+  Wallet,
+  Workflow,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -43,6 +50,20 @@ function categoryIcon(category?: string, size = 14) {
       return <Rss size={size} />
     case 'productivity':
       return <StickyNote size={size} />
+    case 'dashboards':
+      return <LayoutDashboard size={size} />
+    case 'monitoring':
+      return <Activity size={size} />
+    case 'analytics':
+      return <BarChart3 size={size} />
+    case 'automation':
+      return <Workflow size={size} />
+    case 'dev':
+      return <Code2 size={size} />
+    case 'finance':
+      return <Wallet size={size} />
+    case 'networking':
+      return <Shield size={size} />
     default:
       return <Boxes size={size} />
   }
@@ -64,6 +85,20 @@ function categoryLabel(category?: string) {
       return 'reading'
     case 'productivity':
       return 'productivity'
+    case 'dashboards':
+      return 'dashboards'
+    case 'monitoring':
+      return 'monitoring'
+    case 'analytics':
+      return 'analytics'
+    case 'automation':
+      return 'automation'
+    case 'dev':
+      return 'developer tools'
+    case 'finance':
+      return 'finance'
+    case 'networking':
+      return 'networking'
     default:
       return category || 'service'
   }

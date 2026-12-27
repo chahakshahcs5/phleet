@@ -396,6 +396,7 @@ type staticBinary struct {
 	amd64   string
 	pattern string
 	zip     bool
+	gz      bool // the URL is a single gzip-compressed binary
 	raw     bool // the URL is the binary itself, not an archive
 }
 
@@ -408,6 +409,9 @@ fi
 command -v unzip >/dev/null 2>&1 || { echo "unzip is required to install %s"; exit 1; }
 unzip -q archive
 SRC="$(find . -type f -name %s | head -n 1)"`, s.name, shq(s.pattern))
+	}
+	if s.gz {
+		extract = fmt.Sprintf("gzip -dc archive > %s\nSRC=%s", shq(s.name), shq(s.name))
 	}
 	if s.raw {
 		extract = "SRC=archive"

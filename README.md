@@ -371,6 +371,59 @@ The first wave is deliberately single-binary and phone-friendly:
 | **Syncthing** | files | continuous file synchronisation |
 | **Vikunja** | productivity | lists, kanban and teams; full release tree with frontend |
 | **Miniflux** | reading | RSS reader; needs a PostgreSQL addon — paste its `DATABASE_URL` when installing |
+| **Readeck** | reading | read-it-later and bookmarks (Pocket / Instapaper alternative) |
+| **Shiori** | reading | bookmark manager with offline page archive (Raindrop.io / Pinboard alternative) |
+| **SilverBullet** | notes | programmable Markdown knowledge base (Notion / Obsidian Sync alternative) |
+| **Dufs** | files | ultra-lightweight file server with search, zip downloads and WebDAV (read-only by default) |
+| **Glance** | dashboards | YAML-configured personal dashboard with RSS, bookmarks and widgets (Start.me / Homepage alternative) |
+| **Beszel** | monitoring | lightweight server monitoring hub with charts and alerts (Datadog / Netdata alternative) |
+| **GoatCounter** | analytics | privacy-friendly web analytics (Google Analytics / Plausible alternative) |
+| **Wakapi** | analytics | coding-time tracker compatible with WakaTime editor plugins |
+| **Cloudreve** | files | self-hosted cloud drive with sharing, previews and WebDAV (Google Drive / OneDrive alternative) |
+| **OpenList** | files | unified multi-cloud file browser for local, S3, WebDAV, Google Drive and OneDrive (AList fork) |
+| **Yarr** | reading | minimal RSS reader on SQLite — no PostgreSQL required (Feedly alternative) |
+| **Statping-ng** | monitoring | uptime monitoring and public status page (UptimeRobot / Statuspage alternative) |
+| **Dagu** | automation | YAML DAG and cron workflow scheduler with web UI (Airflow / Cronicle alternative) |
+| **Mailpit** | dev | SMTP catch-all test server with web UI and API (Mailtrap alternative; SMTP on `127.0.0.1:1025`) |
+| **LibreSpeed** | utilities | self-hosted HTML5 internet and LAN speed test (Ookla Speedtest alternative) |
+| **Artalk** | utilities | self-hosted comment system for blogs and static sites (Disqus / Commento alternative) |
+| **ezBookkeeping** | finance | personal finance and bookkeeping on SQLite (YNAB / Mint alternative) |
+| **Opengist** | dev | self-hosted code snippet and gist manager powered by Git (GitHub Gist alternative) |
+| **Gonic** | media | ultra-lightweight Subsonic music server (lighter alternative to Navidrome / Spotify) |
+| **AdGuard Home** | networking | DNS ad and tracker blocker (NextDNS / Pi-hole alternative; use DNS port `5353` on non-root phones) |
+| **Soft Serve** | dev | minimal self-hosted HTTP Git server (SSH/git-daemon disabled by default) |
+| **Miniserve** | files | tiny Rust file browser with tar/zip downloads (read-only by default) |
+| **Forgejo** | dev | community-governed Git forge with PRs, issues and wikis on SQLite (GitHub / GitLab alternative) |
+| **Listmonk** | notifications | newsletter and mailing list manager (Mailchimp alternative; needs a PostgreSQL addon) |
+| **ZincSearch** | dev | lightweight full-text search engine with web UI (Elasticsearch / Algolia alternative) |
+| **Caddy** | networking | fast HTTP file server and reverse proxy with an editable `Caddyfile` |
+| **Remark42** | utilities | privacy-focused comment engine on BoltDB (Disqus / Commento alternative) |
+| **Fathom Lite** | analytics | simple cookie-free web analytics on SQLite (minimalist Google Analytics alternative) |
+| **Flipt** | dev | feature flag platform with web UI and OpenFeature API on SQLite (LaunchDarkly alternative) |
+| **GO Feature Flag** | dev | lightweight OpenFeature relay proxy backed by an editable `flags.yaml` |
+| **go-httpbin** | dev | HTTP request/response testing service (headers, status codes, cookies, delays) |
+| **Webhook** | dev | incoming webhook server with editable `hooks.json` |
+| **Zot** | dev | lightweight OCI container registry (Docker Hub alternative) |
+| **OCI Registry** | dev | CNCF Distribution Docker Registry v2 |
+| **Toxiproxy** | dev | TCP proxy for simulating network faults and latency |
+| **pgweb** | dev | web-based PostgreSQL browser in multi-session mode |
+| **OpenBao** | dev | secrets management server with web UI (HashiCorp Vault fork) |
+| **Hoverfly** | dev | API simulation and HTTP mocking server (proxy on `127.0.0.1:8500`) |
+| **Athens** | dev | self-hosted Go module proxy and cache (`GOPROXY`) |
+| **Traefik** | networking | cloud-native reverse proxy with dashboard and dynamic YAML folder |
+| **CoreDNS** | networking | pluggable DNS server with editable `Corefile` (DNS on `127.0.0.1:5353`) |
+| **Blocky** | networking | fast DNS proxy and ad-blocker (DNS on `127.0.0.1:5353`) |
+| **DNSProxy** | networking | AdGuard DoH/DoT/DoQ/DNSCrypt DNS proxy |
+| **Headscale** | networking | self-hosted Tailscale control server on SQLite |
+| **GOST** | networking | multi-protocol HTTP/SOCKS5/tunnel proxy server |
+| **Glider** | networking | lightweight forward proxy and DNS forwarding server |
+| **Blackbox Exporter** | networking | Prometheus prober for HTTP/DNS/TCP/ICMP endpoints |
+| **Alertmanager** | networking | Prometheus alert routing, deduplication and silencing server |
+| **Pushgateway** | networking | Prometheus metrics push endpoint for batch jobs |
+| **Node Exporter** | networking | Prometheus hardware and OS metrics exporter |
+| **Nebula** | networking | overlay networking mesh (TUN disabled by default for non-root phones; add certs to `config.yml`) |
+| **sing-box** | networking | universal proxy platform (userspace HTTP/SOCKS5 mixed proxy on `127.0.0.1:<port>`) |
+| **Xray-core** | networking | extensible userspace proxy core (HTTP inbound on `127.0.0.1:<port>`) |
 
 Each service has an Overview page (URL, phone, port, data directory, version, placement), runtime **Logs**, and
 **Backups** with create/download/restore. Open the URL after install to finish the app's own first-run setup.

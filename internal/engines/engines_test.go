@@ -168,7 +168,35 @@ func TestVerifyCommands(t *testing.T) {
 }
 
 func TestServiceCatalogue(t *testing.T) {
-	for _, id := range []string{"filebrowser", "memos", "gotify", "microbin", "navidrome", "syncthing", "vikunja", "miniflux"} {
+	services := []string{
+		"filebrowser", "memos", "gotify", "microbin", "navidrome", "syncthing", "vikunja", "miniflux",
+		"readeck", "shiori", "silverbullet", "dufs", "glance", "beszel", "goatcounter", "wakapi",
+		"cloudreve", "openlist", "yarr", "statping", "dagu", "mailpit", "librespeed", "artalk",
+		"ezbookkeeping", "opengist", "gonic", "adguardhome", "softserve", "miniserve",
+		"forgejo", "listmonk", "zincsearch", "caddy", "remark42", "fathom",
+		"flipt", "gofeatureflag", "httpbin", "webhook", "zot", "registry", "toxiproxy", "pgweb", "openbao", "hoverfly", "athens",
+		"traefik", "coredns", "blocky", "dnsproxy", "headscale", "gost", "glider", "blackbox_exporter", "alertmanager", "pushgateway", "node_exporter",
+		"nebula", "singbox", "xray",
+	}
+	newServices := map[string]bool{
+		"readeck": true, "shiori": true, "silverbullet": true, "dufs": true,
+		"glance": true, "beszel": true, "goatcounter": true, "wakapi": true,
+		"cloudreve": true, "openlist": true, "yarr": true, "statping": true,
+		"dagu": true, "mailpit": true, "librespeed": true, "artalk": true,
+		"ezbookkeeping": true, "opengist": true, "gonic": true, "adguardhome": true,
+		"softserve": true, "miniserve": true,
+		"forgejo": true, "listmonk": true, "zincsearch": true, "caddy": true,
+		"remark42": true, "fathom": true,
+		"flipt": true, "gofeatureflag": true, "httpbin": true, "webhook": true,
+		"zot": true, "registry": true, "toxiproxy": true, "pgweb": true,
+		"openbao": true, "hoverfly": true, "athens": true,
+		"traefik": true, "coredns": true, "blocky": true, "dnsproxy": true,
+		"headscale": true, "gost": true, "glider": true, "blackbox_exporter": true,
+		"alertmanager": true, "pushgateway": true, "node_exporter": true,
+		"nebula": true, "singbox": true, "xray": true,
+	}
+	p := Params{DataDir: "/home/u/phleet/data/svc", Port: 4100, User: "admin", Password: "secret"}
+	for _, id := range services {
 		e, ok := Get(id)
 		if !ok {
 			t.Fatalf("service %q missing", id)
@@ -178,6 +206,19 @@ func TestServiceCatalogue(t *testing.T) {
 		}
 		if e.Install == nil || e.Run == nil {
 			t.Fatalf("service %q is missing a lifecycle command", id)
+		}
+		if newServices[id] {
+			run := e.Run(p)
+			combined := run
+			if e.Init != nil {
+				combined = e.Init(p) + "\n" + run
+			}
+			if !strings.Contains(combined, "4100") {
+				t.Fatalf("service %q must use allocated port:\n%s", id, combined)
+			}
+			if !strings.Contains(combined, "127.0.0.1") {
+				t.Fatalf("service %q must bind loopback:\n%s", id, combined)
+			}
 		}
 		if e.NoBackup {
 			if e.Backup != nil || e.Restore != nil {
@@ -189,6 +230,21 @@ func TestServiceCatalogue(t *testing.T) {
 		if BackupExt(id) != ".tar.gz" {
 			t.Fatalf("service %q backups should be tar.gz", id)
 		}
+	}
+	// Single gzip-compressed binary install (goatcounter).
+	gc, _ := Get("goatcounter")
+	if got := gc.Install(p); !strings.Contains(got, "gzip -dc archive > 'goatcounter'") {
+		t.Fatalf("goatcounter gz install is wrong:\n%s", got)
+	}
+	// Glance uses ${PORT} in glance.yml, so check both init and run.
+	gl, _ := Get("glance")
+	if !strings.Contains(gl.Init(p), "host: 127.0.0.1") || !strings.Contains(gl.Run(p), "PORT=4100") {
+		t.Fatalf("glance config/run is wrong:\n%s\n%s", gl.Init(p), gl.Run(p))
+	}
+	// Dufs stays read-only by default (no unauthenticated write/delete).
+	dufs, _ := Get("dufs")
+	if run := dufs.Run(p); strings.Contains(run, "--allow-all") || strings.Contains(run, "--allow-upload") || strings.Contains(run, "--allow-delete") {
+		t.Fatalf("dufs must stay read-only by default: %s", run)
 	}
 	pg, _ := Get("postgres")
 	if pg.Service {
