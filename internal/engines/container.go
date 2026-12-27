@@ -91,13 +91,13 @@ if [ "$(id -u)" = "0" ]; then
   trap 'rm -rf "$TMP"' EXIT INT TERM
   cd "$TMP"
   echo "installing ruri v3.9.5..."
-  curl -fsSL "$RURI_URL" -o ruri.tar
+  curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 "$RURI_URL" -o ruri.tar
   mkdir -p ruri_ext && tar -xf ruri.tar -C ruri_ext
   RURI_SRC="$(find ruri_ext -type f -name ruri | head -n 1)"
   [ -n "$RURI_SRC" ] || { echo "ruri binary not found in archive"; exit 1; }
   cp "$RURI_SRC" "$BIN/ruri.tmp" && chmod 755 "$BIN/ruri.tmp" && mv -f "$BIN/ruri.tmp" "$BIN/ruri"
   echo "installing rurima v0.9.2..."
-  curl -fsSL "$RURIMA_URL" -o rurima.tar
+  curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 "$RURIMA_URL" -o rurima.tar
   mkdir -p rurima_ext && tar -xf rurima.tar -C rurima_ext
   RURIMA_SRC="$(find rurima_ext -type f -name rurima | head -n 1)"
   [ -n "$RURIMA_SRC" ] || { echo "rurima binary not found in archive"; exit 1; }
@@ -121,7 +121,7 @@ UDOCKER_DIR="${PHLEET_STATE_DIR:-$HOME/.phleet}/udocker"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 echo "installing udocker 1.3.17..."
-curl -fsSL 'https://github.com/indigo-dc/udocker/releases/download/1.3.17/udocker-1.3.17.tar.gz' -o "$TMP/udocker.tar.gz"
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 'https://github.com/indigo-dc/udocker/releases/download/1.3.17/udocker-1.3.17.tar.gz' -o "$TMP/udocker.tar.gz"
 rm -rf "$UDOCKER_DIR" && mkdir -p "$UDOCKER_DIR"
 tar -xzf "$TMP/udocker.tar.gz" -C "$UDOCKER_DIR" --strip-components=1
 cat > "$BIN/udocker" <<EOF
