@@ -54,3 +54,51 @@ NODE_ENV = "production"
 		t.Fatalf("unexpected toml manifest: %+v", m)
 	}
 }
+
+func TestParseArtifactFields(t *testing.T) {
+	const url = "https://github.com/acme/app/releases/download/v1.0.0/app-linux-arm64.tar.gz"
+	const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	mj, err := Parse("json", `{"name":"svc","artifactUrl":"`+url+`","artifactSha256":"`+sha+`","startCmd":"./server","services":[{"name":"api","artifactUrl":"`+url+`","artifactSha256":"`+sha+`"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mj.ArtifactURL != url || mj.ArtifactSHA256 != sha {
+		t.Fatalf("json manifest artifact fields: %+v", mj)
+	}
+	if len(mj.Services) != 1 || mj.Services[0].ArtifactURL != url || mj.Services[0].ArtifactSHA256 != sha {
+		t.Fatalf("json service artifact fields: %+v", mj.Services)
+	}
+
+	my, err := Parse("yaml", "name: svc\nartifact_url: "+url+"\nartifact_sha256: "+sha+"\nstart: ./server\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if my.ArtifactURL != url || my.ArtifactSHA256 != sha {
+		t.Fatalf("yaml snake_case artifact fields: %+v", my)
+	}
+
+	myCamel, err := Parse("yaml", "name: svc\nartifactUrl: "+url+"\nartifactSha256: "+sha+"\nstart: ./server\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if myCamel.ArtifactURL != url || myCamel.ArtifactSHA256 != sha {
+		t.Fatalf("yaml camelCase artifact fields: %+v", myCamel)
+	}
+
+	mt, err := Parse("toml", "name = \"svc\"\nartifact_url = \""+url+"\"\nartifact_sha256 = \""+sha+"\"\nstart = \"./server\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mt.ArtifactURL != url || mt.ArtifactSHA256 != sha {
+		t.Fatalf("toml snake_case artifact fields: %+v", mt)
+	}
+
+	mtCamel, err := Parse("toml", "name = \"svc\"\nartifactUrl = \""+url+"\"\nartifactSha256 = \""+sha+"\"\nstart = \"./server\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mtCamel.ArtifactURL != url || mtCamel.ArtifactSHA256 != sha {
+		t.Fatalf("toml camelCase artifact fields: %+v", mtCamel)
+	}
+}

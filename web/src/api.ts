@@ -211,6 +211,8 @@ export const api = {
     kind?: string
     repo: string
     branch: string
+    artifactUrl?: string
+    artifactSha256?: string
     gitAuthType?: 'https' | 'ssh' | 'none' | ''
     gitAuthUsername?: string
     gitAuthSecret?: string
@@ -231,6 +233,9 @@ export const api = {
     name: string
     repo: string
     branch: string
+    sourceType: string
+    artifactUrl: string
+    artifactSha256: string
     gitAuthType: 'https' | 'ssh' | 'none' | ''
     gitAuthUsername: string
     gitAuthSecret: string

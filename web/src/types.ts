@@ -189,6 +189,8 @@ export interface Project {
   sourceType: string
   sourceSize: number
   sourceUpdatedAt: number
+  artifactUrl?: string
+  artifactSha256?: string
   basicAuthUser?: string
   parentId?: string
   kind?: string
@@ -396,6 +398,8 @@ export interface ServiceInput {
   name: string
   slug: string
   kind?: string
+  artifactUrl?: string
+  artifactSha256?: string
   buildCmd: string
   startCmd: string
   staticDir?: string

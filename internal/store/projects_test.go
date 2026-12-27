@@ -123,3 +123,39 @@ func TestPruneProjectHistory(t *testing.T) {
 		t.Fatal("new deployment should remain")
 	}
 }
+
+func TestProjectArtifactRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	p := model.Project{
+		ID:             "art1",
+		Name:           "Artifact App",
+		Slug:           "artifact-app",
+		SourceType:     "artifact",
+		ArtifactURL:    "https://github.com/acme/app/releases/download/v1.0.0/app.tar.gz",
+		ArtifactSHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		StartCmd:       "./server",
+	}
+	if err := st.CreateProject(p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetProject("art1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SourceType != "artifact" || got.ArtifactURL != p.ArtifactURL || got.ArtifactSHA256 != p.ArtifactSHA256 {
+		t.Fatalf("artifact project mismatch: %+v", got)
+	}
+
+	got.ArtifactURL = "https://github.com/acme/app/releases/download/v2.0.0/app.tar.gz"
+	got.ArtifactSHA256 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+	if err := st.UpdateProject(got); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := st.GetProject("art1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.SourceType != "artifact" || updated.ArtifactURL != got.ArtifactURL || updated.ArtifactSHA256 != got.ArtifactSHA256 {
+		t.Fatalf("updated artifact project mismatch: %+v", updated)
+	}
+}

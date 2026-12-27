@@ -17,9 +17,10 @@ gigabytes of flash and a battery that doubles as a UPS. It is a capable always-o
 that happens to fit in a pocket. phleet exists to put that hardware back to work instead
 of leaving it in a drawer:
 
-- **A PaaS for hardware you already own.** Point it at a Git repository or upload a folder.
-  phleet builds it on the phone, starts a supervised release, health-checks it, serves it on
-  `<slug>.<domain>` and rolls back automatically when the new release is unhealthy.
+- **A PaaS for hardware you already own.** Point it at a Git repository, a prebuilt release
+  artifact (`artifactUrl` + optional `artifactSha256`), or upload a folder. phleet builds (or
+  downloads and extracts) it on the phone, starts a supervised release, health-checks it, serves
+  it on `<slug>.<domain>` and rolls back automatically when the new release is unhealthy.
 - **Fleet management, not just deploys.** Battery, thermal, disk and connectivity telemetry,
   a browser terminal, a file manager and a process list for every device.
 - **Data next to the app.** PostgreSQL, Redis, SQLite, S3 and fifteen other engines run on
@@ -50,7 +51,7 @@ standbys all work.
 | Operations | Browser terminal (xterm.js over the agent PTY), command runner, process list |
 | Observability | Live app-log streaming over WebSocket, per-project CPU/RSS charts, request logs with method, path, status, latency and bytes (public edge, 7-day retention) |
 | Files | Browse; upload files or whole folders (zipped in the browser and extracted on the phone); download; edit text files; mkdir, rename, delete — sandboxed to `$HOME` |
-| Projects | Git repo **or uploaded source folder** → build → release → supervised process → health check → rollback, five releases kept; **web app**, **static site** or **worker**; deploy a branch, commit or tag; signed Git webhooks; basic auth and secret files; choose any kept release to roll back; `PHLEET_DATA_DIR` keeps runtime state across deploys |
+| Projects | Git repo, **prebuilt release artifact** (`artifactUrl` + optional `artifactSha256`), **or uploaded source folder** → build → release → supervised process → health check → rollback, five releases kept; **web app**, **static site** or **worker**; deploy a branch, commit or tag; signed Git webhooks; basic auth and secret files; choose any kept release to roll back; `PHLEET_DATA_DIR` keeps runtime state across deploys |
 | Services | Ready-built self-hosted apps (Filebrowser, Memos, Gotify, MicroBin, Navidrome, Syncthing) installed from a catalogue, exposed on `<slug>.<domain>`, with runtime logs and backups |
 | Stacks | One project with multiple services; each service gets its own subdomain, port, process, health check and logs, with shared repo/env and private `127.0.0.1` service URLs |
 | Addons | 19 engines — relational databases, caches, queues, search, metrics, logs, notifications, Git and backend services — installed and supervised on a phone; standalone or created with a project; injected env, relay for other phones, PC bridge, SQL console, soft data-usage reporting, chunked backups, encrypted off-site copies, scheduled restore drills, standbys, manual promotion and opt-in automatic failover |

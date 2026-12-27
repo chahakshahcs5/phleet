@@ -9,29 +9,33 @@ import (
 )
 
 type Manifest struct {
-	Name       string            `json:"name"`
-	Kind       string            `json:"kind,omitempty"`
-	Branch     string            `json:"branch,omitempty"`
-	BuildCmd   string            `json:"buildCmd,omitempty"`
-	MigrateCmd string            `json:"migrateCmd,omitempty"`
-	StartCmd   string            `json:"startCmd,omitempty"`
-	StaticDir  string            `json:"staticDir,omitempty"`
-	HealthPath string            `json:"healthPath,omitempty"`
-	Env        map[string]string `json:"env,omitempty"`
-	Addons     []string          `json:"addons,omitempty"`
-	Services   []Service         `json:"services,omitempty"`
-	Tasks      []Task            `json:"tasks,omitempty"`
+	Name           string            `json:"name"`
+	Kind           string            `json:"kind,omitempty"`
+	Branch         string            `json:"branch,omitempty"`
+	ArtifactURL    string            `json:"artifactUrl,omitempty"`
+	ArtifactSHA256 string            `json:"artifactSha256,omitempty"`
+	BuildCmd       string            `json:"buildCmd,omitempty"`
+	MigrateCmd     string            `json:"migrateCmd,omitempty"`
+	StartCmd       string            `json:"startCmd,omitempty"`
+	StaticDir      string            `json:"staticDir,omitempty"`
+	HealthPath     string            `json:"healthPath,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
+	Addons         []string          `json:"addons,omitempty"`
+	Services       []Service         `json:"services,omitempty"`
+	Tasks          []Task            `json:"tasks,omitempty"`
 }
 
 type Service struct {
-	Name       string            `json:"name"`
-	Kind       string            `json:"kind,omitempty"`
-	BuildCmd   string            `json:"buildCmd,omitempty"`
-	MigrateCmd string            `json:"migrateCmd,omitempty"`
-	StartCmd   string            `json:"startCmd,omitempty"`
-	StaticDir  string            `json:"staticDir,omitempty"`
-	HealthPath string            `json:"healthPath,omitempty"`
-	Env        map[string]string `json:"env,omitempty"`
+	Name           string            `json:"name"`
+	Kind           string            `json:"kind,omitempty"`
+	ArtifactURL    string            `json:"artifactUrl,omitempty"`
+	ArtifactSHA256 string            `json:"artifactSha256,omitempty"`
+	BuildCmd       string            `json:"buildCmd,omitempty"`
+	MigrateCmd     string            `json:"migrateCmd,omitempty"`
+	StartCmd       string            `json:"startCmd,omitempty"`
+	StaticDir      string            `json:"staticDir,omitempty"`
+	HealthPath     string            `json:"healthPath,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
 }
 
 type Task struct {
@@ -136,6 +140,10 @@ func parseKVSubset(raw string, isTOML bool) (Manifest, error) {
 			m.Kind = strings.ToLower(val)
 		case "branch":
 			m.Branch = val
+		case "artifacturl", "artifact_url":
+			m.ArtifactURL = val
+		case "artifactsha256", "artifact_sha256":
+			m.ArtifactSHA256 = val
 		case "build", "buildcmd", "build_cmd":
 			m.BuildCmd = val
 		case "migrate", "migratecmd", "migrate_cmd":

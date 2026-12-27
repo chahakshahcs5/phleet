@@ -146,16 +146,40 @@ pnpm db:setup --accept-data-loss
 
 The bridge is loopback-only by default; `-bridge-lan` is a deliberate opt-in.
 
-## 7. Uploaded source vs Git
+## 7. Uploaded source vs Git vs Release artifact
 
-Both work for a stack. With an **uploaded folder**:
+All three work for projects and stacks:
 
-- the zip lives on the control plane under the **parent** id;
-- every child downloads and extracts the same bundle;
-- replacing the source is done on the parent, then each child can be redeployed.
+- **Git repository** — the agent shallow-clones `repo` (at `branch` or the deployed `ref`) and runs `buildCmd`.
+- **Uploaded folder** — the zip lives on the control plane under the **parent** id; every child downloads and extracts the same bundle. The bundle is capped at 64 MB and is not encrypted at rest (unlike project environment variables). Keep build output (`.next`, `dist`, `node_modules`) out of the zip.
+- **Prebuilt release artifact (`artifactUrl` + optional `artifactSha256`)** — deploy a prebuilt `.tar.gz`, `.tgz`, `.tar` or `.zip` directly (for example from GitHub Releases) without `git clone` or a `curl | tar` `buildCmd`:
+  - `artifactUrl` must use `https://` or `http://` and must not contain embedded credentials; query strings are stripped from deploy logs and the phleet agent bearer token is never sent to external hosts.
+  - `artifactSha256` (optional) is a 64-character hex digest (with an optional `sha256:` prefix) verified in constant time before extraction.
+  - The agent downloads up to **256 MB** via its DoH/Termux-TLS HTTP client and extracts up to **512 MB** (max 50,000 entries) using pure Go (`archive/tar`, `compress/gzip`, `archive/zip`) — no external `tar` binary is required.
+  - Expected layout: place files at the **archive root** (for example `tar -czf app-linux-arm64.tar.gz -C out .`). POSIX executable bits on scripts/binaries are preserved automatically.
+  - `buildCmd` is optional when deploying prebuilt artifacts; `migrateCmd`, blue-green startup, health checks, symlink swap, release pruning, and rollback run as usual.
 
-The bundle is capped at 64 MB and is not encrypted at rest (unlike project environment
-variables). Keep build output (`.next`, `dist`, `node_modules`) out of the zip.
+Example `phleet.json`:
+
+```json
+{
+  "name": "my-api",
+  "artifactUrl": "https://github.com/acme/my-api/releases/download/v1.0.0/my-api-linux-arm64.tar.gz",
+  "artifactSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "startCmd": "./my-api",
+  "healthPath": "/health"
+}
+```
+
+Example `phleet.yaml`:
+
+```yaml
+name: my-api
+artifact_url: https://github.com/acme/my-api/releases/download/v1.0.0/my-api-linux-arm64.tar.gz
+artifact_sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+start: ./my-api
+healthPath: /health
+```
 
 ## 8. Troubleshooting
 

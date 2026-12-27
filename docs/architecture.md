@@ -81,7 +81,7 @@ Request/response is correlated by `id` → `replyTo`. Binary payloads (PTY chunk
 | `fs.write.chunk` | CP → agent | uploads split into sub-2 MB chunks (WebSocket read limit) |
 | `fs.extract` | CP → agent | safe zip extraction into a directory |
 | `proc.list` | CP → agent | process snapshot for the UI |
-| `deploy.request` | CP → agent | self-contained deploy plan (branch, tag or commit ref) |
+| `deploy.request` | CP → agent | self-contained deploy plan (git ref, uploaded bundle, or prebuilt `artifactUrl` + optional `artifactSha256`) |
 | `deploy.event` | agent → CP | status transitions and log lines |
 | `app.logs` | CP → agent | tail of the supervised app's log; optional byte offset for live streaming |
 | `app.control` | CP → agent | start, stop, restart, rollback (previous or a named release), delete |

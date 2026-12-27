@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"regexp"
@@ -638,6 +639,8 @@ func (s *Server) buildDeployRequest(p model.Project, pl model.Placement, ref, de
 	sourceID := p.ID
 	sourceType := p.SourceType
 	repo := p.Repo
+	artifactURL := strings.TrimSpace(p.ArtifactURL)
+	artifactSHA256 := strings.TrimSpace(p.ArtifactSHA256)
 	authProject := p
 	if p.ParentID != "" {
 		if parent, err := s.st.GetProject(p.ParentID); err == nil {
@@ -646,22 +649,45 @@ func (s *Server) buildDeployRequest(p model.Project, pl model.Placement, ref, de
 			if strings.TrimSpace(repo) == "" {
 				repo = parent.Repo
 			}
+			if artifactURL == "" && strings.TrimSpace(parent.ArtifactURL) != "" {
+				artifactURL = strings.TrimSpace(parent.ArtifactURL)
+				if artifactSHA256 == "" {
+					artifactSHA256 = strings.TrimSpace(parent.ArtifactSHA256)
+				}
+			}
 			if parent.SourceType == "upload" {
 				sourceType = "upload"
+			} else if parent.SourceType == "artifact" && sourceType != "git" {
+				sourceType = "artifact"
 			}
 		}
 	}
 	sourcePath := ""
+	useArtifact := false
 	if sourceType == "upload" {
 		if !s.hasSourceBundle(sourceID) {
 			return agentproto.DeployRequest{}, errors.New("upload a source folder before deploying")
 		}
 		sourcePath = "/api/projects/" + sourceID + "/source"
+	} else if artifactURL != "" || sourceType == "artifact" {
+		var err error
+		artifactURL, err = normalizeArtifactURL(artifactURL)
+		if err != nil {
+			return agentproto.DeployRequest{}, err
+		}
+		if artifactURL == "" {
+			return agentproto.DeployRequest{}, errors.New("artifact URL is not set")
+		}
+		artifactSHA256, err = normalizeArtifactSHA256(artifactSHA256)
+		if err != nil {
+			return agentproto.DeployRequest{}, err
+		}
+		useArtifact = true
 	} else if strings.TrimSpace(repo) == "" {
-		return agentproto.DeployRequest{}, errors.New("repository is not set")
+		return agentproto.DeployRequest{}, errors.New("repository or artifact URL is not set")
 	}
 	gitAuth := agentproto.GitAuth{}
-	if sourceType == "git" {
+	if sourceType == "git" && !useArtifact {
 		var err error
 		gitAuth, err = s.deployGitAuth(authProject)
 		if err != nil {
@@ -715,6 +741,7 @@ func (s *Server) buildDeployRequest(p model.Project, pl model.Placement, ref, de
 		DeploymentID: deploymentID, ProjectID: p.ID, Slug: p.Slug, Name: p.Name,
 		Kind: p.Kind, Ref: ref, Repo: repo, Branch: p.Branch, BuildCmd: p.BuildCmd, MigrateCmd: migrateCmd, StartCmd: p.StartCmd,
 		StaticDir: p.StaticDir, HealthPath: p.HealthPath, Port: pl.Port, SourcePath: sourcePath,
+		ArtifactURL: artifactURL, ArtifactSHA256: artifactSHA256,
 		GitAuth: gitAuth, Env: env, Secrets: secretFiles, KeepReleases: 5, RestartPolicy: "always",
 	}
 	if p.Kind == "worker" {
@@ -907,14 +934,16 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 }
 
 type createServiceBody struct {
-	Name       string            `json:"name"`
-	Slug       string            `json:"slug"`
-	Kind       string            `json:"kind"`
-	BuildCmd   string            `json:"buildCmd"`
-	StartCmd   string            `json:"startCmd"`
-	StaticDir  string            `json:"staticDir"`
-	HealthPath string            `json:"healthPath"`
-	Env        map[string]string `json:"env"`
+	Name           string            `json:"name"`
+	Slug           string            `json:"slug"`
+	Kind           string            `json:"kind"`
+	ArtifactURL    string            `json:"artifactUrl"`
+	ArtifactSHA256 string            `json:"artifactSha256"`
+	BuildCmd       string            `json:"buildCmd"`
+	StartCmd       string            `json:"startCmd"`
+	StaticDir      string            `json:"staticDir"`
+	HealthPath     string            `json:"healthPath"`
+	Env            map[string]string `json:"env"`
 }
 
 type createProjectBody struct {
@@ -923,6 +952,8 @@ type createProjectBody struct {
 	Kind            string              `json:"kind"`
 	Repo            string              `json:"repo"`
 	Branch          string              `json:"branch"`
+	ArtifactURL     string              `json:"artifactUrl"`
+	ArtifactSHA256  string              `json:"artifactSha256"`
 	GitAuthType     string              `json:"gitAuthType"`
 	GitAuthUsername string              `json:"gitAuthUsername"`
 	GitAuthSecret   string              `json:"gitAuthSecret"`
@@ -981,8 +1012,51 @@ func normalizeStaticDir(v string) (string, error) {
 	return v, nil
 }
 
+func normalizeArtifactURL(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(v, " \t\r\n") {
+		return "", errors.New("artifact URL must not contain whitespace")
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return "", fmt.Errorf("invalid artifact URL: %w", err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return "", errors.New("artifact URL must use https:// or http://")
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return "", errors.New("artifact URL must include a host")
+	}
+	if u.User != nil {
+		return "", errors.New("artifact URL must not contain embedded credentials")
+	}
+	return u.String(), nil
+}
+
+func normalizeArtifactSHA256(v string) (string, error) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return "", nil
+	}
+	v = strings.TrimPrefix(v, "sha256:")
+	if len(v) != 64 {
+		return "", errors.New("artifactSha256 must be a 64-character hex SHA-256 digest")
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", errors.New("artifactSha256 must be a 64-character hex SHA-256 digest")
+		}
+	}
+	return v, nil
+}
+
 func projectHasSource(p model.Project) bool {
-	return p.SourceType == "upload" || strings.TrimSpace(p.Repo) != ""
+	return p.SourceType == "upload" || strings.TrimSpace(p.ArtifactURL) != "" || strings.TrimSpace(p.Repo) != ""
 }
 
 // projectDeployable reports whether a project has enough configuration to
@@ -1141,18 +1215,39 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	artifactURL, err := normalizeArtifactURL(body.ArtifactURL)
+	if err != nil {
+		apiErr(w, 400, err)
+		return
+	}
+	artifactSHA256, err := normalizeArtifactSHA256(body.ArtifactSHA256)
+	if err != nil {
+		apiErr(w, 400, err)
+		return
+	}
 	srcType := strings.TrimSpace(body.SourceType)
 	if srcType == "" {
-		srcType = "git"
+		if artifactURL != "" && strings.TrimSpace(body.Repo) == "" {
+			srcType = "artifact"
+		} else {
+			srcType = "git"
+		}
 	}
-	if srcType != "git" && srcType != "upload" {
-		apiErr(w, 400, errors.New("sourceType must be git or upload"))
+	if srcType != "git" && srcType != "upload" && srcType != "artifact" {
+		apiErr(w, 400, errors.New("sourceType must be git, upload or artifact"))
 		return
 	}
 	repo := strings.TrimSpace(body.Repo)
 	gitType, gitUser, gitEnc := "", "", ""
 	if srcType == "upload" {
 		repo = ""
+		artifactURL = ""
+		artifactSHA256 = ""
+	} else if srcType == "artifact" {
+		if artifactURL == "" {
+			apiErr(w, 400, errors.New("artifactUrl is required for artifact source"))
+			return
+		}
 	} else {
 		var err error
 		gitType, gitUser, gitEnc, err = s.setNewGitAuth(body.GitAuthType, body.GitAuthUsername, body.GitAuthSecret)
@@ -1174,7 +1269,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		StartCmd: startCmd, StaticDir: staticDir, HealthPath: healthPath, Hostname: hostname,
 		CustomHostname: customHostname, Kind: kind,
 		Selector: placement.FormatSelector(sel), Replicas: replicas, PinnedServer: pinned,
-		SourceType: srcType, EnvEnc: envEnc, CreatedAt: time.Now().Unix(),
+		SourceType: srcType, ArtifactURL: artifactURL, ArtifactSHA256: artifactSHA256,
+		EnvEnc: envEnc, CreatedAt: time.Now().Unix(),
 	}
 	if err := s.st.CreateProject(p); err != nil {
 		apiErr(w, 500, err)
@@ -1211,21 +1307,51 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, body createProjectBody
 		apiErr(w, 400, errors.New("a stack supports at most 20 services"))
 		return
 	}
+	artifactURL, err := normalizeArtifactURL(body.ArtifactURL)
+	if err != nil {
+		apiErr(w, 400, err)
+		return
+	}
+	artifactSHA256, err := normalizeArtifactSHA256(body.ArtifactSHA256)
+	if err != nil {
+		apiErr(w, 400, err)
+		return
+	}
 	srcType := strings.TrimSpace(body.SourceType)
 	if srcType == "" {
-		srcType = "git"
+		if artifactURL != "" && strings.TrimSpace(body.Repo) == "" {
+			srcType = "artifact"
+		} else {
+			srcType = "git"
+		}
 	}
-	if srcType != "git" && srcType != "upload" {
-		apiErr(w, 400, errors.New("sourceType must be git or upload"))
+	if srcType != "git" && srcType != "upload" && srcType != "artifact" {
+		apiErr(w, 400, errors.New("sourceType must be git, upload or artifact"))
 		return
 	}
 	repo := strings.TrimSpace(body.Repo)
 	gitType, gitUser, gitEnc := "", "", ""
 	if srcType == "upload" {
 		repo = ""
+		artifactURL = ""
+		artifactSHA256 = ""
+	} else if srcType == "artifact" {
+		if artifactURL == "" {
+			for i, svc := range body.Services {
+				svcURL, serr := normalizeArtifactURL(svc.ArtifactURL)
+				if serr != nil {
+					apiErr(w, 400, fmt.Errorf("service %d: %w", i+1, serr))
+					return
+				}
+				if svcURL == "" {
+					apiErr(w, 400, errors.New("artifactUrl is required for artifact stacks or each service"))
+					return
+				}
+			}
+		}
 	} else {
-		if repo == "" {
-			apiErr(w, 400, errors.New("repository is required"))
+		if repo == "" && artifactURL == "" {
+			apiErr(w, 400, errors.New("repository or artifactUrl is required"))
 			return
 		}
 		var err error
@@ -1269,7 +1395,8 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, body createProjectBody
 		ID: uuid.NewString(), Name: name, Slug: parentSlug, Repo: repo, Branch: branch,
 		GitAuthType: gitType, GitAuthUsername: gitUser, GitAuthEnc: gitEnc,
 		Runtime: "auto", Hostname: "", Selector: "", Replicas: 1, PinnedServer: pinned,
-		SourceType: srcType, Kind: "stack", EnvEnc: envEnc, CreatedAt: now,
+		SourceType: srcType, ArtifactURL: artifactURL, ArtifactSHA256: artifactSHA256,
+		Kind: "stack", EnvEnc: envEnc, CreatedAt: now,
 	}
 	if err := s.st.CreateProject(parent); err != nil {
 		apiErr(w, 500, err)
@@ -1332,12 +1459,23 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, body createProjectBody
 			fail(500, err)
 			return
 		}
+		svcArtifactURL, err := normalizeArtifactURL(svc.ArtifactURL)
+		if err != nil {
+			fail(400, fmt.Errorf("service %s: %w", svcName, err))
+			return
+		}
+		svcArtifactSHA256, err := normalizeArtifactSHA256(svc.ArtifactSHA256)
+		if err != nil {
+			fail(400, fmt.Errorf("service %s: %w", svcName, err))
+			return
+		}
 		child := model.Project{
 			ID: uuid.NewString(), Name: svcName, Slug: svcSlug, Repo: repo, Branch: branch,
 			Runtime: "auto", BuildCmd: strings.TrimSpace(svc.BuildCmd), StartCmd: startCmd,
 			StaticDir: svcStaticDir, HealthPath: normalizeHealthPath(svc.HealthPath), Hostname: hostname, Selector: "",
-			Replicas: 1, PinnedServer: pinned, SourceType: srcType, ParentID: parent.ID,
-			Kind: svcKind, StackOrder: i, EnvEnc: svcEnvEnc, CreatedAt: now,
+			Replicas: 1, PinnedServer: pinned, SourceType: srcType,
+			ArtifactURL: svcArtifactURL, ArtifactSHA256: svcArtifactSHA256,
+			ParentID: parent.ID, Kind: svcKind, StackOrder: i, EnvEnc: svcEnvEnc, CreatedAt: now,
 		}
 		if err := s.st.CreateProject(child); err != nil {
 			fail(500, err)
@@ -1371,6 +1509,7 @@ func redactProjectRepo(v *projectView) {
 	// Repository URLs sometimes carry credentials; never expose them to a
 	// read-only API token. Stack children inherit the parent repo.
 	v.Repo = ""
+	v.ArtifactURL = ""
 	for i := range v.Services {
 		redactProjectRepo(&v.Services[i])
 	}
@@ -1386,6 +1525,9 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		Name              *string            `json:"name"`
 		Repo              *string            `json:"repo"`
 		Branch            *string            `json:"branch"`
+		SourceType        *string            `json:"sourceType"`
+		ArtifactURL       *string            `json:"artifactUrl"`
+		ArtifactSHA256    *string            `json:"artifactSha256"`
 		GitAuthType       *string            `json:"gitAuthType"`
 		GitAuthUsername   *string            `json:"gitAuthUsername"`
 		GitAuthSecret     *string            `json:"gitAuthSecret"`
@@ -1414,6 +1556,30 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Branch != nil && strings.TrimSpace(*body.Branch) != "" {
 		p.Branch = strings.TrimSpace(*body.Branch)
+	}
+	if body.SourceType != nil {
+		st := strings.TrimSpace(*body.SourceType)
+		if st != "git" && st != "upload" && st != "artifact" {
+			apiErr(w, 400, errors.New("sourceType must be git, upload or artifact"))
+			return
+		}
+		p.SourceType = st
+	}
+	if body.ArtifactURL != nil {
+		v, err := normalizeArtifactURL(*body.ArtifactURL)
+		if err != nil {
+			apiErr(w, 400, err)
+			return
+		}
+		p.ArtifactURL = v
+	}
+	if body.ArtifactSHA256 != nil {
+		v, err := normalizeArtifactSHA256(*body.ArtifactSHA256)
+		if err != nil {
+			apiErr(w, 400, err)
+			return
+		}
+		p.ArtifactSHA256 = v
 	}
 	if err := s.applyGitAuthUpdate(&p, body.GitAuthType, body.GitAuthUsername, body.GitAuthSecret); err != nil {
 		apiErr(w, 400, err)
@@ -1720,7 +1886,7 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
 			apiErr(w, 400, err)
 			return
 		}
-		if ref != "" && p.SourceType != "git" {
+		if ref != "" && (p.SourceType != "git" || strings.TrimSpace(p.ArtifactURL) != "") {
 			apiErr(w, 400, errors.New("ref deploys need a git source"))
 			return
 		}
@@ -1728,6 +1894,12 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	if p.Kind == "stack" {
 		s.handleDeployStack(w, p, ref)
 		return
+	}
+	effectiveArtifactURL := strings.TrimSpace(p.ArtifactURL)
+	if effectiveArtifactURL == "" && p.ParentID != "" {
+		if parent, perr := s.st.GetProject(p.ParentID); perr == nil {
+			effectiveArtifactURL = strings.TrimSpace(parent.ArtifactURL)
+		}
 	}
 	if p.SourceType == "upload" {
 		// A stack child shares the parent's uploaded bundle; only the parent
@@ -1740,8 +1912,16 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
 			apiErr(w, 400, errors.New("upload a source folder first"))
 			return
 		}
+	} else if effectiveArtifactURL != "" {
+		if _, err := normalizeArtifactURL(effectiveArtifactURL); err != nil {
+			apiErr(w, 400, err)
+			return
+		}
+	} else if p.SourceType == "artifact" {
+		apiErr(w, 400, errors.New("set an artifact URL first"))
+		return
 	} else if strings.TrimSpace(p.Repo) == "" {
-		apiErr(w, 400, errors.New("set a git repository first"))
+		apiErr(w, 400, errors.New("set a git repository or artifact URL first"))
 		return
 	}
 	if p.Kind != "static" && strings.TrimSpace(p.StartCmd) == "" {

@@ -104,6 +104,8 @@ type Project struct {
 	SourceType       string `json:"sourceType"`
 	SourceSize       int64  `json:"sourceSize"`
 	SourceUpdatedAt  int64  `json:"sourceUpdatedAt"`
+	ArtifactURL      string `json:"artifactUrl,omitempty"`
+	ArtifactSHA256   string `json:"artifactSha256,omitempty"`
 	BasicAuthUser    string `json:"basicAuthUser,omitempty"`
 	BasicAuthHash    string `json:"-"`
 	RateLimitRPM     int    `json:"rateLimitRpm,omitempty"`

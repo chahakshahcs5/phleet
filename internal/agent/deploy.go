@@ -67,8 +67,8 @@ func (a *Agent) handleDeploy(ctx context.Context, req agentproto.DeployRequest, 
 		a.setDeployState(slug, req.DeploymentID, "failed")
 	}
 
-	if req.SourcePath == "" && strings.TrimSpace(req.Repo) == "" {
-		fail("repository URL or source bundle is required")
+	if req.SourcePath == "" && strings.TrimSpace(req.ArtifactURL) == "" && strings.TrimSpace(req.Repo) == "" {
+		fail("repository URL, artifact URL, or source bundle is required")
 		return
 	}
 	if strings.TrimSpace(req.StartCmd) == "" && req.Kind != "static" {
@@ -125,6 +125,38 @@ func (a *Agent) handleDeploy(ctx context.Context, req agentproto.DeployRequest, 
 			return
 		}
 		logf("extracted %d files (%s)", res.Files, formatBytes(res.Bytes))
+	} else if strings.TrimSpace(req.ArtifactURL) != "" {
+		safeURL := sanitizeLogURL(req.ArtifactURL)
+		logf("deploying %s from artifact %s", slug, safeURL)
+		tmpFile, err := os.CreateTemp(releasesDir, slug+"-artifact-*")
+		if err != nil {
+			fail("cannot create artifact temp file: " + err.Error())
+			return
+		}
+		archivePath := tmpFile.Name()
+		_ = tmpFile.Close()
+		logf("downloading artifact…")
+		n, sum, err := a.downloadArtifact(ctx, req.ArtifactURL, archivePath, req.ArtifactSHA256)
+		if err != nil {
+			_ = os.Remove(archivePath)
+			fail("artifact download failed: " + err.Error())
+			return
+		}
+		commitSHA = sum[:12]
+		if strings.TrimSpace(req.ArtifactSHA256) != "" {
+			logf("downloaded %s (%s, verified sha256 %s)", safeURL, formatBytes(n), sum[:12])
+		} else {
+			logf("downloaded %s (%s, sha256 %s)", safeURL, formatBytes(n), sum[:12])
+		}
+		logf("extracting artifact…")
+		res, format, err := a.extractArtifact(req.ArtifactURL, archivePath, releaseDir, maxArtifactExtractBytes)
+		_ = os.Remove(archivePath)
+		if err != nil {
+			_ = os.RemoveAll(releaseDir)
+			fail("artifact extraction failed: " + err.Error())
+			return
+		}
+		logf("extracted %s: %d files (%s)", format, res.Files, formatBytes(res.Bytes))
 	} else {
 		authEnv, authCleanup, err := a.prepareGitAuth(req.GitAuth)
 		if err != nil {

@@ -54,7 +54,9 @@ function NewProject({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
   const [repo, setRepo] = useState('')
   const [branch, setBranch] = useState('main')
-  const [sourceType, setSourceType] = useState<'git' | 'upload'>('git')
+  const [artifactUrl, setArtifactUrl] = useState('')
+  const [artifactSha256, setArtifactSha256] = useState('')
+  const [sourceType, setSourceType] = useState<'git' | 'upload' | 'artifact'>('git')
   const [folderFiles, setFolderFiles] = useState<FileList | null>(null)
   const [createdId, setCreatedId] = useState<string | null>(null)
   const [serverId, setServerId] = useState('')
@@ -93,6 +95,8 @@ function NewProject({ onClose }: { onClose: () => void }) {
           kind: stackMode ? undefined : kind,
           repo: sourceType === 'git' ? repo : '',
           branch,
+          artifactUrl: sourceType === 'artifact' ? artifactUrl.trim() : undefined,
+          artifactSha256: sourceType === 'artifact' ? artifactSha256.trim() : undefined,
           buildCmd: stackMode ? '' : buildCmd,
           startCmd: stackMode || kind === 'static' ? '' : startCmd,
           staticDir: stackMode || kind !== 'static' ? '' : staticDir.trim(),
@@ -147,7 +151,11 @@ function NewProject({ onClose }: { onClose: () => void }) {
   const workloadReady = stackMode || kind === 'static' || !!startCmd.trim()
   const ready =
     !!name.trim() &&
-    (sourceType === 'git' ? !!repo.trim() : !!folderFiles && folderFiles.length > 0) &&
+    (sourceType === 'git'
+      ? !!repo.trim()
+      : sourceType === 'artifact'
+        ? !!artifactUrl.trim()
+        : !!folderFiles && folderFiles.length > 0) &&
     (!stackMode || (!!serverId && servicesReady)) &&
     workloadReady &&
     (!dbEnabled || (!!serverId && kind !== 'static'))
@@ -253,7 +261,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
           ) : null}
           <div className="sm:col-span-2">
             <div className={label}>Source</div>
-            <div className="mt-1 grid grid-cols-2 gap-1.5">
+            <div className="mt-1 grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 disabled={!!createdId}
@@ -265,6 +273,18 @@ function NewProject({ onClose }: { onClose: () => void }) {
                 }`}
               >
                 Git repository
+              </button>
+              <button
+                type="button"
+                disabled={!!createdId}
+                onClick={() => setSourceType('artifact')}
+                className={`h-8 rounded-lg border text-xs transition-colors ${
+                  sourceType === 'artifact'
+                    ? 'border-emerald-400/50 bg-emerald-400/10 text-emerald-300'
+                    : 'border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Release artifact
               </button>
               <button
                 type="button"
@@ -290,6 +310,32 @@ function NewProject({ onClose }: { onClose: () => void }) {
               <div>
                 <div className={label}>Branch</div>
                 <input className={`${input} mt-1`} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" />
+              </div>
+            </>
+          ) : sourceType === 'artifact' ? (
+            <>
+              <div className="sm:col-span-2">
+                <div className={label}>Artifact URL</div>
+                <input
+                  className={`${input} mt-1 font-mono`}
+                  value={artifactUrl}
+                  onChange={(e) => setArtifactUrl(e.target.value)}
+                  placeholder="https://github.com/you/app/releases/download/v1.0.0/app-linux-arm64.tar.gz"
+                />
+                <p className="mt-1 text-[10px] leading-relaxed text-zinc-600">
+                  Direct <span className="font-mono">.tar.gz</span>, <span className="font-mono">.tgz</span>,{' '}
+                  <span className="font-mono">.tar</span> or <span className="font-mono">.zip</span> release archive
+                  (max 256 MB download, 512 MB extracted). Files are expected at the archive root.
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <div className={label}>SHA-256 checksum (optional)</div>
+                <input
+                  className={`${input} mt-1 font-mono`}
+                  value={artifactSha256}
+                  onChange={(e) => setArtifactSha256(e.target.value)}
+                  placeholder="64-character hex digest (optional sha256: prefix)"
+                />
               </div>
             </>
           ) : (
@@ -685,7 +731,12 @@ function ProjectCard({ project }: { project: ProjectView }) {
           <Smartphone size={10} /> {serverNames || 'no phone yet'}
         </span>
         <span className="flex items-center gap-1 truncate">
-          <GitBranch size={10} /> {project.branch || 'main'}
+          <GitBranch size={10} />{' '}
+          {project.sourceType === 'upload'
+            ? 'uploaded folder'
+            : project.sourceType === 'artifact'
+              ? 'release artifact'
+              : project.branch || 'main'}
         </span>
         <span className="flex items-center gap-1 min-w-0">
           <Server size={10} className="shrink-0" />

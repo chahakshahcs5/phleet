@@ -301,10 +301,12 @@ type DeployRequest struct {
 	MigrateCmd    string            `json:"migrateCmd,omitempty"`
 	StartCmd      string            `json:"startCmd"`
 	StaticDir     string            `json:"staticDir,omitempty"`
-	HealthPath    string            `json:"healthPath"`
-	Port          int               `json:"port"`
-	SourcePath    string            `json:"sourcePath,omitempty"`
-	Theme         string            `json:"theme,omitempty"`
+	HealthPath     string            `json:"healthPath"`
+	Port           int               `json:"port"`
+	SourcePath     string            `json:"sourcePath,omitempty"`
+	ArtifactURL    string            `json:"artifactUrl,omitempty"`
+	ArtifactSHA256 string            `json:"artifactSha256,omitempty"`
+	Theme          string            `json:"theme,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
 	Secrets       map[string]string `json:"secrets,omitempty"`
 	KeepReleases  int               `json:"keepReleases"`

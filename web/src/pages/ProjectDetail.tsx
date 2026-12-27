@@ -171,7 +171,12 @@ export default function ProjectDetail() {
   // deploy to supersede it.
   const latestBusy = project.latest ? NON_TERMINAL.has(project.latest.status) && !waitingForPhone : false
   const anyServerOnline = servers.data?.servers.some((s) => s.online) ?? false
-  const hasSource = project.sourceType === 'upload' ? project.sourceSize > 0 : !!project.repo
+  const hasSource =
+    project.sourceType === 'upload'
+      ? project.sourceSize > 0
+      : project.sourceType === 'artifact'
+        ? !!project.artifactUrl
+        : !!(project.repo || project.artifactUrl)
   // A phone without Termux/userland can be watched but cannot build or run an
   // app. Do not offer a deploy that the control plane will reject.
   const byId = new Map((servers.data?.servers ?? []).map((s) => [s.id, s]))
@@ -233,7 +238,12 @@ export default function ProjectDetail() {
                 <Smartphone size={10} /> {serverNames || 'waiting for a phone'}
               </span>
               <span className="flex items-center gap-1">
-                <GitBranch size={10} /> {project.sourceType === 'upload' ? `${bytes(project.sourceSize)} uploaded` : project.branch}
+                <GitBranch size={10} />{' '}
+                {project.sourceType === 'upload'
+                  ? `${bytes(project.sourceSize)} uploaded`
+                  : project.sourceType === 'artifact'
+                    ? 'release artifact'
+                    : project.branch}
               </span>
             </div>
           </div>
@@ -966,6 +976,16 @@ function Overview({ project, onDeploy, canDeploy }: { project: ProjectView; onDe
               <KeyValue label="Size">{bytes(project.sourceSize)}</KeyValue>
               <KeyValue label="Updated">{project.sourceUpdatedAt ? time(project.sourceUpdatedAt) : '—'}</KeyValue>
             </>
+          ) : project.sourceType === 'artifact' || project.artifactUrl ? (
+            <>
+              <KeyValue label="Source">release artifact</KeyValue>
+              <KeyValue label="Artifact URL">
+                <span className="break-all font-mono">{project.artifactUrl || '—'}</span>
+              </KeyValue>
+              <KeyValue label="SHA-256">
+                <span className="font-mono">{project.artifactSha256 ? `${project.artifactSha256.slice(0, 12)}…` : '(unverified)'}</span>
+              </KeyValue>
+            </>
           ) : (
             <>
               <KeyValue label="Repository">
@@ -1206,6 +1226,8 @@ function SettingsTab({
     name: project.name,
     repo: project.repo,
     branch: project.branch,
+    artifactUrl: project.artifactUrl ?? '',
+    artifactSha256: project.artifactSha256 ?? '',
     buildCmd: project.buildCmd,
     startCmd: project.startCmd,
     staticDir: project.staticDir ?? '',
@@ -1253,6 +1275,8 @@ function SettingsTab({
         name: form.name,
         repo: form.repo,
         branch: form.branch,
+        artifactUrl: form.artifactUrl,
+        artifactSha256: form.artifactSha256,
         gitAuthType: gitAuthType === 'none' ? 'none' : gitAuthType,
         gitAuthUsername: gitAuthUser,
         gitAuthSecret: gitAuthSecret,
@@ -1348,6 +1372,30 @@ function SettingsTab({
                   </p>
                 </div>
               ) : null}
+            </>
+          ) : null}
+          {project.sourceType !== 'upload' ? (
+            <>
+              <div className="sm:col-span-2">
+                <div className={caption}>
+                  Artifact URL {project.sourceType === 'artifact' ? '' : '(optional alternative to git)'}
+                </div>
+                <input
+                  className={`${field} mt-1 font-mono`}
+                  value={form.artifactUrl}
+                  onChange={(e) => setForm({ ...form, artifactUrl: e.target.value })}
+                  placeholder="https://github.com/you/app/releases/download/v1.0.0/app-linux-arm64.tar.gz"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <div className={caption}>Artifact SHA-256 (optional)</div>
+                <input
+                  className={`${field} mt-1 font-mono`}
+                  value={form.artifactSha256}
+                  onChange={(e) => setForm({ ...form, artifactSha256: e.target.value })}
+                  placeholder="64-character hex digest"
+                />
+              </div>
             </>
           ) : null}
           {project.kind === 'static' ? (
@@ -1548,6 +1596,12 @@ function SettingsTab({
                 The top-level folder is stripped. Uploading replaces the source; deploy to roll it out to every replica.
               </p>
             </>
+          ) : project.sourceType === 'artifact' ? (
+            <p className="mt-2 text-[10px] leading-relaxed text-zinc-600">
+              This project deploys a prebuilt release archive (<span className="font-mono">.tar.gz</span>,{' '}
+              <span className="font-mono">.tgz</span>, <span className="font-mono">.tar</span> or{' '}
+              <span className="font-mono">.zip</span>). Edit the URL and optional SHA-256 digest in Configuration.
+            </p>
           ) : (
             <p className="mt-2 text-[10px] leading-relaxed text-zinc-600">
               This project is deployed from a git repository. Edit it in Configuration.
