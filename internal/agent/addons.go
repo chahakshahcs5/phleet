@@ -353,6 +353,8 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 			fail("data directory exists without a phleet marker; refusing to initialise over existing data")
 			return
 		}
+		// Clear any stale runtime log left behind by a previously deleted workload with the same slug.
+		_ = os.Remove(filepath.Join(a.appBase(spec.Slug), "logs", "app.log"))
 		if spec.Role == "standby" {
 			logf("cloning %s from the primary into %s", eng.Name, dir)
 			script := eng.StandbyInit(paramsForSpec(spec), engines.Primary{
@@ -504,6 +506,7 @@ func (a *Agent) addonControl(req agentproto.AddonControlRequest) error {
 			if err == nil {
 				_ = os.RemoveAll(dir)
 			}
+			_ = os.RemoveAll(a.appBase(req.Slug))
 		}
 		return nil
 	default:
