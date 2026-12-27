@@ -61,6 +61,78 @@ fi
 `, shq(p.DataDir+"/www"), shq(url), extract)
 }
 
+// ContainerRuntimeInstallScript installs the best OCI container runtime for
+// the device on demand when none is present yet:
+//   - Rooted Android / Linux: static ruri (v3.9.5) + rurima (v0.9.2)
+//   - Non-root Termux / Linux: proot + udocker (1.3.17 pure-Python tarball)
+func ContainerRuntimeInstallScript() string {
+	return `set -eu
+BIN="${PHLEET_STATE_DIR:-$HOME/.phleet}/bin"
+mkdir -p "$BIN"
+if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && command -v rurima >/dev/null 2>&1; then
+  exit 0
+fi
+if command -v udocker >/dev/null 2>&1 || command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then
+  exit 0
+fi
+if [ "$(id -u)" = "0" ]; then
+  case "$(uname -m)" in
+    aarch64|arm64)
+      RURI_URL='https://github.com/RuriOSS/ruri/releases/download/v3.9.5/aarch64.tar'
+      RURIMA_URL='https://github.com/RuriOSS/rurima/releases/download/v0.9.2/aarch64.tar'
+      ;;
+    x86_64|amd64)
+      RURI_URL='https://github.com/RuriOSS/ruri/releases/download/v3.9.5/x86_64.tar'
+      RURIMA_URL='https://github.com/RuriOSS/rurima/releases/download/v0.9.2/x86_64.tar'
+      ;;
+    *) echo "unsupported architecture for ruri/rurima"; exit 1 ;;
+  esac
+  TMP="$(mktemp -d)"
+  trap 'rm -rf "$TMP"' EXIT INT TERM
+  cd "$TMP"
+  echo "installing ruri v3.9.5..."
+  curl -fsSL "$RURI_URL" -o ruri.tar
+  mkdir -p ruri_ext && tar -xf ruri.tar -C ruri_ext
+  RURI_SRC="$(find ruri_ext -type f -name ruri | head -n 1)"
+  [ -n "$RURI_SRC" ] || { echo "ruri binary not found in archive"; exit 1; }
+  cp "$RURI_SRC" "$BIN/ruri.tmp" && chmod 755 "$BIN/ruri.tmp" && mv -f "$BIN/ruri.tmp" "$BIN/ruri"
+  echo "installing rurima v0.9.2..."
+  curl -fsSL "$RURIMA_URL" -o rurima.tar
+  mkdir -p rurima_ext && tar -xf rurima.tar -C rurima_ext
+  RURIMA_SRC="$(find rurima_ext -type f -name rurima | head -n 1)"
+  [ -n "$RURIMA_SRC" ] || { echo "rurima binary not found in archive"; exit 1; }
+  cp "$RURIMA_SRC" "$BIN/rurima.tmp" && chmod 755 "$BIN/rurima.tmp" && mv -f "$BIN/rurima.tmp" "$BIN/rurima"
+  exit 0
+fi
+if command -v pkg >/dev/null 2>&1; then
+  pkg install -y proot python curl tar
+  # Termux ships a patched udocker package (optional fallback to tarball below).
+  pkg install -y udocker || true
+  if command -v udocker >/dev/null 2>&1; then
+    udocker install || true
+    exit 0
+  fi
+fi
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required for udocker"; exit 1; }
+command -v proot >/dev/null 2>&1 || { echo "proot is required for udocker on non-root phones (install once as root: apt-get install -y proot)"; exit 1; }
+UDOCKER_DIR="${PHLEET_STATE_DIR:-$HOME/.phleet}/udocker"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+echo "installing udocker 1.3.17..."
+curl -fsSL 'https://github.com/indigo-dc/udocker/releases/download/1.3.17/udocker-1.3.17.tar.gz' -o "$TMP/udocker.tar.gz"
+rm -rf "$UDOCKER_DIR" && mkdir -p "$UDOCKER_DIR"
+tar -xzf "$TMP/udocker.tar.gz" -C "$UDOCKER_DIR" --strip-components=1
+cat > "$BIN/udocker" <<EOF
+#!/bin/sh
+export PYTHONPATH="$UDOCKER_DIR\${PYTHONPATH:+:\$PYTHONPATH}"
+export UDOCKER_USE_PROOT_EXECUTABLE="\$(command -v proot 2>/dev/null || true)"
+exec python3 -m udocker.maincmd "\$@"
+EOF
+chmod 755 "$BIN/udocker"
+"$BIN/udocker" install || true
+`
+}
+
 // containerPullScript installs/pulls an OCI image using the best available
 // container runtime on the device:
 //   - rurima + ruri when running as root (near-native kernel namespaces, no PRoot)

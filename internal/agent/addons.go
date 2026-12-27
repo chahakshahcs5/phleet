@@ -276,48 +276,60 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 
 	if !engineInstalled(eng) {
 		if eng.Runtime == "container" {
-			fail(fmt.Sprintf("%s requires a container runtime (install rurima+ruri on rooted phones, or proot+udocker on non-root Termux, or docker/podman on Linux)", eng.Name))
-			return
-		}
-		if eng.Install == nil && a.pkgManager == "" {
-			fail(fmt.Sprintf("%s is not installed and no package manager is available on this device", eng.Name))
-			return
-		}
-		elevate := ""
-		staticFallback := false
-		if a.pkgManager == "apt" && os.Geteuid() != 0 {
-			if canSudo() {
-				elevate = "sudo -n "
-			} else if eng.Install != nil {
-				// Android mounts /data nosuid, so sudo cannot work inside a
-				// Debian chroot. Engines with a static installer do not need
-				// root; use that instead of failing the install.
-				staticFallback = true
-			} else {
-				fail(fmt.Sprintf("%s needs apt; install it once as root on the phone, or use an engine with a static installer", eng.Name))
+			logf("bootstrapping container runtime for %s (one-time setup)", eng.Name)
+			cmdStr := engines.ContainerRuntimeInstallScript()
+			if err := a.runCommand(ctx, a.home, a.shPath, []string{"-c", cmdStr}, os.Environ(), func(line string) {
+				logf("runtime: %s", line)
+			}); err != nil {
+				fail("container runtime install failed: " + err.Error())
 				return
 			}
-		}
-		mode := a.pkgManager
-		if staticFallback {
-			mode = "a static binary"
-		}
-		logf("installing %s with %s (this can take a few minutes)", eng.Name, mode)
-		var cmdStr string
-		if staticFallback {
-			cmdStr = eng.Install(paramsForSpec(spec))
+			a.setCaps(probeCaps())
+			if detectContainerRuntime() == "" {
+				fail(fmt.Sprintf("%s requires a container runtime (install rurima+ruri on rooted phones, or proot+udocker on non-root Termux, or docker/podman on Linux)", eng.Name))
+				return
+			}
 		} else {
-			cmdStr = engines.InstallScriptAs(eng, paramsForSpec(spec), a.pkgManager, elevate)
+			if eng.Install == nil && a.pkgManager == "" {
+				fail(fmt.Sprintf("%s is not installed and no package manager is available on this device", eng.Name))
+				return
+			}
+			elevate := ""
+			staticFallback := false
+			if a.pkgManager == "apt" && os.Geteuid() != 0 {
+				if canSudo() {
+					elevate = "sudo -n "
+				} else if eng.Install != nil {
+					// Android mounts /data nosuid, so sudo cannot work inside a
+					// Debian chroot. Engines with a static installer do not need
+					// root; use that instead of failing the install.
+					staticFallback = true
+				} else {
+					fail(fmt.Sprintf("%s needs apt; install it once as root on the phone, or use an engine with a static installer", eng.Name))
+					return
+				}
+			}
+			mode := a.pkgManager
+			if staticFallback {
+				mode = "a static binary"
+			}
+			logf("installing %s with %s (this can take a few minutes)", eng.Name, mode)
+			var cmdStr string
+			if staticFallback {
+				cmdStr = eng.Install(paramsForSpec(spec))
+			} else {
+				cmdStr = engines.InstallScriptAs(eng, paramsForSpec(spec), a.pkgManager, elevate)
+			}
+			if err := a.runCommand(ctx, a.home, a.shPath, []string{"-c", cmdStr}, os.Environ(), func(line string) {
+				logf("install: %s", line)
+			}); err != nil {
+				fail("install failed: " + err.Error())
+				return
+			}
+			// The engine (and possibly a package manager) just became available:
+			// publish the new capabilities on the next heartbeat.
+			a.setCaps(probeCaps())
 		}
-		if err := a.runCommand(ctx, a.home, a.shPath, []string{"-c", cmdStr}, os.Environ(), func(line string) {
-			logf("install: %s", line)
-		}); err != nil {
-			fail("install failed: " + err.Error())
-			return
-		}
-		// The engine (and possibly a package manager) just became available:
-		// publish the new capabilities on the next heartbeat.
-		a.setCaps(probeCaps())
 	}
 
 	if spec.Role == "standby" && spec.RelayPort > 0 {

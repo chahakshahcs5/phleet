@@ -84,10 +84,24 @@ func serverCanInstallEngine(srv model.Server, engineID string) bool {
 			return serverHasUserland(srv)
 		}
 		// Container-backed services require an OCI runtime (ruri/rurima,
-		// udocker, docker or podman) reported in server capabilities.
+		// udocker, docker or podman), OR the ability to auto-bootstrap one:
+		//   - root can auto-install static ruri+rurima
+		//   - pkgInstall (Termux) can auto-install proot + python + udocker
+		//   - unprivileged hosts with proot+python3 can auto-install udocker
 		if e.Runtime == "container" {
-			rt, _ := srv.Caps["containerRuntime"].(string)
-			return rt != ""
+			if rt, _ := srv.Caps["containerRuntime"].(string); rt != "" {
+				return true
+			}
+			if root, _ := capBool(srv.Caps, "root"); root {
+				return true
+			}
+			if pkgOK, _ := capBool(srv.Caps, "pkgInstall"); pkgOK {
+				return true
+			}
+			tools := capRecord(srv.Caps, "tools")
+			hasProot, _ := tools["proot"].(bool)
+			hasPy, _ := tools["python3"].(bool)
+			return hasProot && hasPy
 		}
 		// Engines with their own installer (a static arm64 download into
 		// $PHLEET_STATE_DIR/bin) only need curl/tar, not a package manager.
