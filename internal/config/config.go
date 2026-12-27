@@ -11,11 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
+// Version is injected at release build time via -ldflags "-X phleet/internal/config.Version=...".
+var Version = "0.16.0"
+
 const (
-	Version   = "0.16.0"
 	AdminFile = "admin_token"
 	AgentFile = "agent_token"
 	// KeyFile is the data-encryption key used for env, secret files, TOTP and
@@ -27,7 +30,46 @@ const (
 	// SessionEpochSetting is a database value included in admin-token
 	// sessions; bumping it revokes every existing admin session immediately.
 	SessionEpochSetting = "session_epoch"
+
+	DefaultTermuxHome = "/data/data/com.termux/files/home"
 )
+
+// PortRange is an inclusive TCP port allocation range.
+type PortRange struct {
+	Start int
+	End   int
+}
+
+var (
+	DefaultAppPortRange    = PortRange{Start: 4100, End: 4999}
+	DefaultBridgePortRange = PortRange{Start: 15400, End: 16499}
+	DefaultRelayPortRange  = PortRange{Start: 16500, End: 17499}
+)
+
+// ParsePortRange parses "start-end" (inclusive) into a PortRange. An empty
+// string returns def.
+func ParsePortRange(spec string, def PortRange) (PortRange, error) {
+	s := strings.TrimSpace(spec)
+	if s == "" {
+		return def, nil
+	}
+	parts := strings.SplitN(s, "-", 2)
+	if len(parts) != 2 {
+		return PortRange{}, fmt.Errorf("invalid port range %q (expected start-end)", spec)
+	}
+	start, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	if err != nil {
+		return PortRange{}, fmt.Errorf("invalid port range start in %q: %w", spec, err)
+	}
+	end, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err != nil {
+		return PortRange{}, fmt.Errorf("invalid port range end in %q: %w", spec, err)
+	}
+	if start < 1 || end > 65535 || start > end {
+		return PortRange{}, fmt.Errorf("port range %q out of bounds (1-65535, start<=end)", spec)
+	}
+	return PortRange{Start: start, End: end}, nil
+}
 
 func DefaultDataDir() string {
 	if runtime.GOOS == "windows" {
@@ -50,12 +92,44 @@ type Config struct {
 	PublicURL      string
 	BridgeLAN      bool
 	StorageMaxBody int64
+	AppPorts       PortRange
+	BridgePorts    PortRange
+	RelayPorts     PortRange
+	TermuxHome     string
 	AdminToken     string
 	AgentToken     string
 	SessionKey     []byte
 	SigningKey     []byte
 	ServerSecret   string
 	UpdateKey      ed25519.PrivateKey
+}
+
+func (c *Config) ResolvedAppPorts() PortRange {
+	if c != nil && c.AppPorts.Start > 0 && c.AppPorts.End >= c.AppPorts.Start {
+		return c.AppPorts
+	}
+	return DefaultAppPortRange
+}
+
+func (c *Config) ResolvedBridgePorts() PortRange {
+	if c != nil && c.BridgePorts.Start > 0 && c.BridgePorts.End >= c.BridgePorts.Start {
+		return c.BridgePorts
+	}
+	return DefaultBridgePortRange
+}
+
+func (c *Config) ResolvedRelayPorts() PortRange {
+	if c != nil && c.RelayPorts.Start > 0 && c.RelayPorts.End >= c.RelayPorts.Start {
+		return c.RelayPorts
+	}
+	return DefaultRelayPortRange
+}
+
+func (c *Config) ResolvedTermuxHome() string {
+	if c != nil && strings.TrimSpace(c.TermuxHome) != "" {
+		return strings.TrimSpace(c.TermuxHome)
+	}
+	return DefaultTermuxHome
 }
 
 // Load ensures the data directory and secrets exist. Existing secrets are
@@ -88,13 +162,21 @@ func Load(dataDir string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	termuxHome := strings.TrimSpace(os.Getenv("PHLEET_TERMUX_HOME"))
+	if termuxHome == "" {
+		termuxHome = DefaultTermuxHome
+	}
 	return &Config{
-		DataDir:    dataDir,
-		AdminToken: admin,
-		AgentToken: agent,
-		SessionKey: []byte(key),
-		SigningKey: []byte(signingKey),
-		UpdateKey:  updateKey,
+		DataDir:     dataDir,
+		AppPorts:    DefaultAppPortRange,
+		BridgePorts: DefaultBridgePortRange,
+		RelayPorts:  DefaultRelayPortRange,
+		TermuxHome:  termuxHome,
+		AdminToken:  admin,
+		AgentToken:  agent,
+		SessionKey:  []byte(key),
+		SigningKey:  []byte(signingKey),
+		UpdateKey:   updateKey,
 	}, nil
 }
 

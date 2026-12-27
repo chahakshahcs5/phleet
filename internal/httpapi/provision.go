@@ -189,6 +189,11 @@ func (s *Server) setupBaseURL(r *http.Request) string {
 	}
 	host := normalizeHost(r.Host)
 	port := "8080"
+	if s.cfg != nil && s.cfg.Addr != "" {
+		if _, p, err := net.SplitHostPort(s.cfg.Addr); err == nil && p != "" {
+			port = p
+		}
+	}
 	if _, p, err := net.SplitHostPort(r.Host); err == nil {
 		port = p
 	}

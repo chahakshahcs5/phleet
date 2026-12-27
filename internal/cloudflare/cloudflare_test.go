@@ -95,3 +95,23 @@ func TestUpsertCNAMECreatesWhenMissing(t *testing.T) {
 		t.Fatalf("result=%q patched=%d created=%d", result, s.patched, s.created)
 	}
 }
+
+func TestNormalizeAndResolvedPanelHost(t *testing.T) {
+	for _, tc := range []struct {
+		domain, raw, want string
+	}{
+		{"example.com", "", "fleet.example.com"},
+		{"Example.com.", "@", "example.com"},
+		{"example.com", "panel", "panel.example.com"},
+		{"example.com", "custom.example.com.", "custom.example.com"},
+		{"", "", ""},
+	} {
+		if got := NormalizePanelHost(tc.domain, tc.raw); got != tc.want {
+			t.Fatalf("NormalizePanelHost(%q, %q) = %q, want %q", tc.domain, tc.raw, got, tc.want)
+		}
+	}
+	names := (Config{Domain: "example.com", PanelHost: "@"}).DNSNames()
+	if len(names) != 2 || names[0] != "example.com" || names[1] != "*.example.com" {
+		t.Fatalf("DNSNames() = %v, want [example.com *.example.com]", names)
+	}
+}

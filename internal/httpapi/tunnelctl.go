@@ -92,8 +92,10 @@ func (m *tunnelManager) Status() tunnelStatus {
 		st.Configured = strings.TrimSpace(conf.TunnelToken) != ""
 		st.TunnelID = conf.TunnelID
 		st.TunnelName = conf.TunnelName
-		if st.PublicURL == "" && conf.Domain != "" {
-			st.PublicURL = "https://fleet." + conf.Domain
+		if st.PublicURL == "" {
+			if panelHost := conf.ResolvedPanelHost(); panelHost != "" {
+				st.PublicURL = "https://" + panelHost
+			}
 		}
 	}
 

@@ -31,6 +31,9 @@ func main() {
 	debug := flag.Bool("debug", false, "debug logging")
 	bridgeLAN := flag.Bool("bridge-lan", false, "bind addon TCP bridges to 0.0.0.0 instead of loopback")
 	storageMaxMB := flag.Int("storage-max-mb", 96, "max S3 request body in MB (96 matches Cloudflare; raise it for direct/LAN use)")
+	appPortsSpec := flag.String("app-ports", fmt.Sprintf("%d-%d", config.DefaultAppPortRange.Start, config.DefaultAppPortRange.End), "inclusive TCP port range allocated to project apps on each phone")
+	bridgePortsSpec := flag.String("bridge-ports", fmt.Sprintf("%d-%d", config.DefaultBridgePortRange.Start, config.DefaultBridgePortRange.End), "inclusive loopback TCP port range for addon PC bridges")
+	relayPortsSpec := flag.String("relay-ports", fmt.Sprintf("%d-%d", config.DefaultRelayPortRange.Start, config.DefaultRelayPortRange.End), "inclusive loopback TCP port range for cross-phone addon relays")
 	flag.Parse()
 
 	level := slog.LevelInfo
@@ -39,15 +42,35 @@ func main() {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 
+	appPorts, err := config.ParsePortRange(*appPortsSpec, config.DefaultAppPortRange)
+	if err != nil {
+		log.Error("invalid -app-ports", "err", err)
+		os.Exit(2)
+	}
+	bridgePorts, err := config.ParsePortRange(*bridgePortsSpec, config.DefaultBridgePortRange)
+	if err != nil {
+		log.Error("invalid -bridge-ports", "err", err)
+		os.Exit(2)
+	}
+	relayPorts, err := config.ParsePortRange(*relayPortsSpec, config.DefaultRelayPortRange)
+	if err != nil {
+		log.Error("invalid -relay-ports", "err", err)
+		os.Exit(2)
+	}
+
 	cfg, err := config.Load(*dataDir)
 	if err != nil {
 		log.Error("cannot initialise data directory", "err", err)
 		os.Exit(1)
 	}
+	flagPublicURL := *publicURL
 	cfg.Addr = *addr
-	cfg.PublicURL = *publicURL
+	cfg.PublicURL = flagPublicURL
 	cfg.BridgeLAN = *bridgeLAN
 	cfg.StorageMaxBody = int64(*storageMaxMB) << 20
+	cfg.AppPorts = appPorts
+	cfg.BridgePorts = bridgePorts
+	cfg.RelayPorts = relayPorts
 
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {
@@ -64,10 +87,10 @@ func main() {
 	publishAssets(cfg, log)
 
 	api := httpapi.New(cfg, st, log)
-	edgeURL, fleetHost := edgeFromConfig(cfg)
-	if edgeURL != "" {
+	edgeURL, fleetHost, baseDomain := edgeFromConfig(cfg, flagPublicURL)
+	if edgeURL != "" || fleetHost != "" || baseDomain != "" {
 		cfg.PublicURL = edgeURL
-		api.SetEdge(edgeURL, fleetHost)
+		api.SetEdgeConfig(edgeURL, fleetHost, baseDomain)
 	}
 	handler := api.Handler()
 
@@ -83,7 +106,7 @@ func main() {
 	defer stop()
 
 	go janitor(ctx, st, log)
-	go watchEdge(ctx, cfg, api, log)
+	go watchEdge(ctx, cfg, flagPublicURL, api, log)
 	api.StartBackground(ctx)
 
 	go func() {
@@ -173,33 +196,37 @@ func janitor(ctx context.Context, st *store.Store, log *slog.Logger) {
 }
 
 // edgeFromConfig reads the tunnel configuration written by
-// `phleet setup-cloudflare`. Missing config means "local only".
-func edgeFromConfig(cfg *config.Config) (publicURL, fleetHost string) {
+// `phleet setup-cloudflare`. Missing config means "local only". flagPublicURL
+// comes from -public-url so hot-reloads of cloudflare.json do not keep a stale
+// URL derived from the previous config.
+func edgeFromConfig(cfg *config.Config, flagPublicURL string) (publicURL, fleetHost, baseDomain string) {
 	conf, err := cloudflare.LoadConfig(cfg.CloudflaredConfig())
 	if err != nil || conf.Domain == "" {
-		return cfg.PublicURL, ""
+		return flagPublicURL, "", ""
 	}
-	fleetHost = "fleet." + conf.Domain
+	baseDomain = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(conf.Domain, ".")))
+	fleetHost = conf.ResolvedPanelHost()
 	publicURL = "https://" + fleetHost
-	if cfg.PublicURL != "" {
-		publicURL = cfg.PublicURL
+	if flagPublicURL != "" {
+		publicURL = flagPublicURL
 	}
-	return publicURL, fleetHost
+	return publicURL, fleetHost, baseDomain
 }
 
-func watchEdge(ctx context.Context, cfg *config.Config, api *httpapi.Server, log *slog.Logger) {
+func watchEdge(ctx context.Context, cfg *config.Config, flagPublicURL string, api *httpapi.Server, log *slog.Logger) {
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	last := ""
 	apply := func() {
-		publicURL, host := edgeFromConfig(cfg)
-		if host == last {
+		publicURL, host, base := edgeFromConfig(cfg, flagPublicURL)
+		key := publicURL + "|" + host + "|" + base
+		if key == last {
 			return
 		}
-		last = host
-		api.SetEdge(publicURL, host)
-		if host != "" {
-			log.Info("edge configured", "public", publicURL, "fleetHost", host)
+		last = key
+		api.SetEdgeConfig(publicURL, host, base)
+		if host != "" || publicURL != "" {
+			log.Info("edge configured", "public", publicURL, "panelHost", host, "baseDomain", base)
 		}
 	}
 	apply()

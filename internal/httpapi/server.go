@@ -187,16 +187,13 @@ func (s *Server) originAllowed(origin, requestHost string) bool {
 	if oh == rh {
 		return true
 	}
-	publicURL, fleetHost := s.Edge()
-	if fleetHost != "" {
-		if oh == normalizeHost(fleetHost) {
-			return true
-		}
-		if rh == normalizeHost(fleetHost) && publicURL != "" {
-			if pu, err := url.Parse(publicURL); err == nil && normalizeHost(pu.Host) == oh {
-				return true
-			}
-		}
+	if s.isPanelHost(oh) && s.isPanelHost(rh) {
+		return true
+	}
+	// Preserve legacy check when only one of fleetHost/publicURL matched.
+	_, fleetHost := s.Edge()
+	if fleetHost != "" && oh == normalizeHost(fleetHost) {
+		return true
 	}
 	// Local UI development and LAN access. A public sibling subdomain is not
 	// loopback or private, so this does not weaken the production boundary.

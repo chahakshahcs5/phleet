@@ -35,8 +35,8 @@ export default function Settings() {
   const requested = searchParams.get('tab') as Tab | null
   const tab = requested && tabs.some((t) => t.id === requested) ? requested : 'general'
   const setTab = (id: Tab) => setSearchParams(id === 'general' ? {} : { tab: id }, { replace: true })
-  const base = me.data?.publicUrl || 'https://fleet.example.com'
-  const dataDir = me.data?.dataDir || '%ProgramData%\\phleet'
+  const base = me.data?.publicUrl || window.location.origin
+  const dataDir = me.data?.dataDir || '<data-dir>'
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 md:px-8 md:py-8">

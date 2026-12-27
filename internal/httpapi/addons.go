@@ -322,7 +322,7 @@ func (s *Server) serverHome(serverID string) string {
 			return v
 		}
 	}
-	return "/data/data/com.termux/files/home"
+	return s.cfg.ResolvedTermuxHome()
 }
 
 func (s *Server) uniqueAddonSlug(name string) (string, error) {
@@ -372,7 +372,8 @@ func (s *Server) allocateBridgePort() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for p := 15400; p <= 16499; p++ {
+	rng := s.cfg.ResolvedBridgePorts()
+	for p := rng.Start; p <= rng.End; p++ {
 		if !used[p] {
 			return p, nil
 		}
@@ -386,7 +387,8 @@ func (s *Server) allocateRelayPort(serverID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for p := 16500; p <= 17499; p++ {
+	rng := s.cfg.ResolvedRelayPorts()
+	for p := rng.Start; p <= rng.End; p++ {
 		if !used[p] {
 			return p, nil
 		}

@@ -106,13 +106,13 @@ export default function AddPhone() {
         <div className={caption}>Control plane URL</div>
         <p className="mt-1 text-[10px] leading-relaxed text-zinc-600">
           The address the phone will use to download the agent and stay connected. Use your LAN URL
-          (<span className="font-mono">http://192.168.1.2:8080</span>) or the public Cloudflare URL.
+          (<span className="font-mono">http://&lt;lan-ip&gt;:&lt;port&gt;</span>) or your public URL.
         </p>
         <input
           className={`${field} mt-2 font-mono`}
           value={serverUrl}
           onChange={(e) => setServerUrl(e.target.value)}
-          placeholder="http://192.168.1.2:8080"
+          placeholder="http://<lan-ip>:8080"
         />
       </Card>
 
@@ -160,7 +160,7 @@ export default function AddPhone() {
                 className={`${field} mt-1 font-mono`}
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
-                placeholder="pixel-4a-termux or user@192.168.1.34"
+                placeholder="pixel-4a-termux or user@<phone-ip>"
               />
             </div>
             <div>
@@ -278,7 +278,7 @@ export default function AddPhone() {
 {`adb push dist/bin/phleet-agent-linux-arm64 /data/local/tmp/phleet/bin/phleet-agent
 adb push scripts/bootstrap-android-root.sh /data/local/tmp/phleet/
 adb shell "su -c 'sh /data/local/tmp/phleet/bootstrap-android-root.sh \\
-  --server ${serverUrl || 'https://fleet.example.com'} --token ${setup.data?.agentToken ?? '<agent-token>'} --name ${manualName || 'pixel-4a'}'"`}
+  --server ${serverUrl || window.location.origin} --token ${setup.data?.agentToken ?? '<agent-token>'} --name ${manualName || 'pixel-4a'}'"`}
         </pre>
         <p className="mt-2 text-[10px] leading-relaxed text-zinc-600">
           The script also writes a Magisk <span className="font-mono">service.d</span> hook for boot. The same file is

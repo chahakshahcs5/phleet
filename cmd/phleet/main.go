@@ -88,6 +88,7 @@ Flags:
 
 setup-cloudflare flags:
   -domain DOMAIN           required, the Cloudflare zone
+  -panel-host HOST         panel hostname (default fleet.<domain>; use @ for apex or a label like panel)
   -token TOKEN             API token, or CLOUDFLARE_API_TOKEN
   -tunnel NAME             tunnel name (default phleet)
   -install                 install/restart cloudflared as a service (default true)
@@ -101,6 +102,7 @@ func setupCloudflare(args []string) int {
 	fs := flag.NewFlagSet("setup-cloudflare", flag.ExitOnError)
 	dataDir := fs.String("data", config.DefaultDataDir(), "data directory")
 	domain := fs.String("domain", "", "Cloudflare zone, e.g. example.com")
+	panelHostFlag := fs.String("panel-host", "", "panel hostname (default fleet.<domain>; @ for apex)")
 	token := fs.String("token", os.Getenv("CLOUDFLARE_API_TOKEN"), "Cloudflare API token")
 	tunnelName := fs.String("tunnel", "phleet", "tunnel name")
 	local := fs.String("local", "http://127.0.0.1:8080", "local control plane URL")
@@ -182,20 +184,21 @@ func setupCloudflare(args []string) int {
 	}
 	ok("token received")
 
+	panelHost := cloudflare.NormalizePanelHost(*domain, *panelHostFlag)
 	step("configuring ingress")
 	ingress := []cloudflare.Ingress{
-		{Hostname: "fleet." + *domain, Service: *local},
+		{Hostname: panelHost, Service: *local},
 		{Service: *local}, // catch-all: phleetd routes by Host
 	}
 	if err := cf.PutConfiguration(ctx, accountID, tun.ID, ingress); err != nil {
 		fmt.Fprintln(os.Stderr, "  ✗", err)
 		return 1
 	}
-	ok("fleet." + *domain + " and *." + *domain + " -> " + *local)
+	ok(panelHost + " and *." + *domain + " -> " + *local)
 
 	step("upserting DNS records")
 	target := tun.ID + ".cfargotunnel.com"
-	for _, name := range []string{"fleet." + *domain, "*." + *domain} {
+	for _, name := range (cloudflare.Config{Domain: *domain, PanelHost: panelHost}).DNSNames() {
 		res, err := cf.UpsertCNAME(ctx, zone.ID, name, target)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  ✗ %s: %v\n", name, err)
@@ -206,6 +209,7 @@ func setupCloudflare(args []string) int {
 
 	conf := cloudflare.Config{
 		Domain:      *domain,
+		PanelHost:   panelHost,
 		ZoneID:      zone.ID,
 		AccountID:   accountID,
 		TunnelID:    tun.ID,
@@ -244,15 +248,15 @@ func setupCloudflare(args []string) int {
 
 	fmt.Println()
 	fmt.Println("  Done. Public endpoints:")
-	fmt.Printf("    panel      https://fleet.%s\n", *domain)
+	fmt.Printf("    panel      https://%s\n", panelHost)
 	fmt.Printf("    projects   https://<project>.%s\n", *domain)
 	fmt.Println()
 	fmt.Println("  Next:")
 	fmt.Println("    1. Start phleetd (it should already be running on " + *local + ")")
 	fmt.Println("    2. Protect the panel with Cloudflare Access:")
-	fmt.Println("       Zero Trust > Access > Applications > Add > Self-hosted > fleet." + *domain)
+	fmt.Println("       Zero Trust > Access > Applications > Add > Self-hosted > " + panelHost)
 	fmt.Println("       Add a bypass policy for path /agent so phones can connect.")
-	fmt.Printf("    3. On each phone: bootstrap-termux.sh --server https://fleet.%s --token <agent-token>\n", *domain)
+	fmt.Printf("    3. On each phone: bootstrap-termux.sh --server https://%s --token <agent-token>\n", panelHost)
 	fmt.Println("       agent token: " + filepath.Join(cfg.DataDir, config.AgentFile))
 	return 0
 }
@@ -304,8 +308,9 @@ func doctor(args []string) int {
 			}
 		}
 
+		panelHost := conf.ResolvedPanelHost()
 		step("DNS")
-		for _, name := range []string{"fleet." + conf.Domain, "*." + conf.Domain} {
+		for _, name := range []string{panelHost, "phleet-dns-check." + conf.Domain} {
 			ctx2, cancel2 := context.WithTimeout(context.Background(), 8*time.Second)
 			ips, err := net.DefaultResolver.LookupHost(ctx2, name)
 			cancel2()
@@ -336,8 +341,8 @@ func doctor(args []string) int {
 			}
 		}
 
-		step("public endpoint https://fleet." + conf.Domain)
-		hc2, err := getJSON("https://fleet."+conf.Domain+"/healthz", "", 12*time.Second)
+		step("public endpoint https://" + panelHost)
+		hc2, err := getJSON("https://"+panelHost+"/healthz", "", 12*time.Second)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  ! %v\n", err)
 			fmt.Println("    (expected if Cloudflare Access protects the panel)")

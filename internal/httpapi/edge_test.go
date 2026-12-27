@@ -46,3 +46,20 @@ func TestHostGuardCoversPanelAndPublicURLOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestSetEdgeConfigApexAndCustomHostReservation(t *testing.T) {
+	s := testServer(t)
+	s.SetEdgeConfig("https://example.com", "example.com", "example.com")
+	if got := s.appSuffix(); got != "example.com" {
+		t.Fatalf("appSuffix() = %q, want example.com", got)
+	}
+	if !s.isPanelHost("example.com") {
+		t.Fatalf("expected apex example.com to be treated as panel host")
+	}
+	if _, err := s.normalizeCustomHostname("example.com", ""); err == nil {
+		t.Fatalf("expected panel apex host to be rejected as project custom domain")
+	}
+	if s.isPanelHost("app.example.com") {
+		t.Fatalf("did not expect app.example.com to be treated as panel host")
+	}
+}

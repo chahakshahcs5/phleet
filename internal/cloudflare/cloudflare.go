@@ -238,6 +238,7 @@ func truncate(s string, n int) string {
 
 type Config struct {
 	Domain      string `json:"domain"`
+	PanelHost   string `json:"panelHost,omitempty"`
 	ZoneID      string `json:"zoneId"`
 	AccountID   string `json:"accountId"`
 	TunnelID    string `json:"tunnelId"`
@@ -246,6 +247,48 @@ type Config struct {
 	TunnelToken string `json:"tunnelToken,omitempty"`
 	LocalURL    string `json:"localUrl"`
 	UpdatedAt   int64  `json:"updatedAt"`
+}
+
+// NormalizePanelHost turns a user-supplied panel host into a lowercase FQDN.
+// Empty defaults to "fleet.<domain>", "@" selects the apex domain, a single
+// label (e.g. "panel") becomes "<label>.<domain>", and a dotted name is kept.
+func NormalizePanelHost(domain, raw string) string {
+	d := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(domain, ".")))
+	p := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(raw, ".")))
+	if p == "" {
+		if d == "" {
+			return ""
+		}
+		return "fleet." + d
+	}
+	if p == "@" {
+		return d
+	}
+	if !strings.Contains(p, ".") && d != "" {
+		return p + "." + d
+	}
+	return p
+}
+
+// ResolvedPanelHost returns the panel hostname for this config, defaulting to
+// "fleet.<domain>" when PanelHost is unset.
+func (c Config) ResolvedPanelHost() string {
+	return NormalizePanelHost(c.Domain, c.PanelHost)
+}
+
+// DNSNames returns the DNS records phleet manages for the zone: the panel host
+// and the wildcard for projects and services.
+func (c Config) DNSNames() []string {
+	d := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(c.Domain, ".")))
+	if d == "" {
+		return nil
+	}
+	panel := c.ResolvedPanelHost()
+	wild := "*." + d
+	if panel == "" || strings.EqualFold(panel, wild) {
+		return []string{wild}
+	}
+	return []string{panel, wild}
 }
 
 func LoadConfig(path string) (Config, error) {

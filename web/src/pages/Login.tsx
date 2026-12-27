@@ -152,7 +152,7 @@ export default function Login() {
 
         <p className="mt-4 text-center text-[10px] leading-relaxed text-zinc-600">
           The token lives on the control plane at{' '}
-          <span className="font-mono text-zinc-500">%ProgramData%\phleet\admin_token</span>
+          <span className="font-mono text-zinc-500">&lt;data-dir&gt;/admin_token</span>
           <br />
           Print or rotate it with <span className="font-mono text-zinc-500">phleet token -rotate</span>.
         </p>

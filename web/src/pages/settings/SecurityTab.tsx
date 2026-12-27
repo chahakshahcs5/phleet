@@ -43,7 +43,7 @@ export default function SecurityTab() {
         <p className="flex items-start gap-2">
           <KeyRound size={12} className="mt-0.5 shrink-0 text-zinc-500" />
           The panel handles auth itself, but put Cloudflare Access in front of{' '}
-          <span className="font-mono text-zinc-300">fleet.example.com</span> for SSO and MFA, with a path bypass for{' '}
+          <span className="font-mono text-zinc-300">{window.location.host}</span> for SSO and MFA, with a path bypass for{' '}
           <span className="font-mono text-zinc-300">/agent</span>.
         </p>
         <p className="flex items-start gap-2">

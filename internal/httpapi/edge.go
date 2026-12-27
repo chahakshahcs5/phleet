@@ -12,15 +12,25 @@ import (
 // Edge state is reloaded by the control plane when cloudflare.json changes, so
 // `phleet setup-cloudflare` takes effect without restarting phleetd.
 type edgeState struct {
-	mu        sync.RWMutex
-	publicURL string
-	fleetHost string
+	mu         sync.RWMutex
+	publicURL  string
+	fleetHost  string
+	baseDomain string
 }
 
 func (s *Server) SetEdge(publicURL, fleetHost string) {
+	baseDomain := ""
+	if fleetHost != "" && strings.HasPrefix(strings.ToLower(fleetHost), "fleet.") {
+		baseDomain = fleetHost[len("fleet."):]
+	}
+	s.SetEdgeConfig(publicURL, fleetHost, baseDomain)
+}
+
+func (s *Server) SetEdgeConfig(publicURL, fleetHost, baseDomain string) {
 	s.edge.mu.Lock()
-	s.edge.publicURL = publicURL
-	s.edge.fleetHost = fleetHost
+	s.edge.publicURL = strings.TrimSpace(publicURL)
+	s.edge.fleetHost = normalizeHost(fleetHost)
+	s.edge.baseDomain = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(baseDomain, ".")))
 	s.edge.mu.Unlock()
 }
 
@@ -30,18 +40,34 @@ func (s *Server) Edge() (publicURL, fleetHost string) {
 	return s.edge.publicURL, s.edge.fleetHost
 }
 
+func (s *Server) BaseDomain() string {
+	s.edge.mu.RLock()
+	defer s.edge.mu.RUnlock()
+	return s.edge.baseDomain
+}
+
+func (s *Server) isPanelHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	publicURL, fleetHost := s.Edge()
+	if fleetHost != "" && strings.EqualFold(host, fleetHost) {
+		return true
+	}
+	return publicURL != "" && hostMatchesURL(publicURL, host)
+}
+
 // hostGuard keeps unknown public subdomains from serving the panel. Loopback
 // and private-network addresses are always allowed so LAN access keeps working.
 func (s *Server) hostGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		publicURL, fleetHost := s.Edge()
-		if fleetHost == "" {
+		if fleetHost == "" && publicURL == "" {
 			next.ServeHTTP(w, r)
 			return
 		}
 		host := normalizeHost(r.Host)
-		if strings.EqualFold(host, fleetHost) || host == "localhost" || isPrivateHost(host) ||
-			hostMatchesURL(publicURL, host) {
+		if host == "localhost" || isPrivateHost(host) || s.isPanelHost(host) {
 			next.ServeHTTP(w, r)
 			return
 		}

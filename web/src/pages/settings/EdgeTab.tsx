@@ -19,11 +19,12 @@ export default function EdgeTab() {
           </p>
           <pre className="overflow-x-auto rounded-lg bg-zinc-950 p-3 font-mono text-[10px] text-zinc-400 ring-1 ring-zinc-800">
 {`phleet setup-cloudflare -domain example.com
+# optional: -panel-host @ (apex) or -panel-host panel (panel.example.com)
 
 # creates, once:
-#   CNAME fleet.example.com   -> <tunnel>.cfargotunnel.com
+#   CNAME fleet.example.com   -> <tunnel>.cfargotunnel.com  (or your -panel-host)
 #   CNAME *.example.com       -> <tunnel>.cfargotunnel.com
-#   tunnel ingress: fleet + * -> http://127.0.0.1:8080`}
+#   tunnel ingress: panel + * -> http://127.0.0.1:8080`}
           </pre>
           <p className="text-zinc-500">
             Project URLs use first-level subdomains (<span className="font-mono">api.example.com</span>) because

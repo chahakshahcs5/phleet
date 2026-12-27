@@ -8,7 +8,7 @@ import { sectionLabelClass } from './shared'
 
 export default function GeneralTab({ me }: { me?: Me }) {
   const [studioOpen, setStudioOpen] = useState(false)
-  const dataDir = me?.dataDir || '%ProgramData%\\phleet'
+  const dataDir = me?.dataDir || '<data-dir>'
   const publicUrl = me?.publicUrl || ''
 
   return (

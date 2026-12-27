@@ -198,8 +198,7 @@ func (s *Server) proxyProject(w http.ResponseWriter, r *http.Request) bool {
 	if host == "" || host == "localhost" || isPrivateHost(host) {
 		return false
 	}
-	_, fleetHost := s.Edge()
-	if fleetHost != "" && strings.EqualFold(host, fleetHost) {
+	if s.isPanelHost(host) {
 		return false
 	}
 	project, err := s.st.GetProjectByHostname(host)

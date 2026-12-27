@@ -10,9 +10,56 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
+
+type dohServer struct {
+	endpoint string
+	dialAddr string
+}
+
+var defaultDoHServers = []dohServer{
+	{endpoint: "https://1.1.1.1/dns-query", dialAddr: "1.1.1.1:443"},
+	{endpoint: "https://dns.google/resolve", dialAddr: "8.8.8.8:443"},
+}
+
+// configuredDoHServers reads optional comma-separated entries from
+// PHLEET_DOH_SERVERS in the form "https://host/path[@ip:port]".
+func configuredDoHServers() []dohServer {
+	raw := strings.TrimSpace(os.Getenv("PHLEET_DOH_SERVERS"))
+	if raw == "" {
+		return defaultDoHServers
+	}
+	var out []dohServer
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		endpoint, dialAddr := entry, ""
+		if idx := strings.LastIndex(entry, "@"); idx > 0 {
+			endpoint = strings.TrimSpace(entry[:idx])
+			dialAddr = strings.TrimSpace(entry[idx+1:])
+		}
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			continue
+		}
+		if dialAddr == "" {
+			dialAddr = u.Host
+			if _, _, err := net.SplitHostPort(dialAddr); err != nil {
+				dialAddr = net.JoinHostPort(u.Hostname(), "443")
+			}
+		}
+		out = append(out, dohServer{endpoint: endpoint, dialAddr: dialAddr})
+	}
+	if len(out) == 0 {
+		return defaultDoHServers
+	}
+	return out
+}
 
 var dnsDebug = os.Getenv("PHLEET_DNS_DEBUG") != ""
 
@@ -87,12 +134,18 @@ func (d *dohDialer) lookup(ctx context.Context, host string) []net.IP {
 	}
 	d.mu.Unlock()
 
-	ips := dohQuery(ctx, "https://1.1.1.1/dns-query", "1.1.1.1:443", host, "A")
-	if len(ips) == 0 {
-		ips = dohQuery(ctx, "https://dns.google/resolve", "8.8.8.8:443", host, "A")
-	}
-	if len(ips) == 0 {
-		ips = dohQuery(ctx, "https://1.1.1.1/dns-query", "1.1.1.1:443", host, "AAAA")
+	servers := configuredDoHServers()
+	var ips []net.IP
+	for _, qtype := range []string{"A", "AAAA"} {
+		for _, srv := range servers {
+			ips = dohQuery(ctx, srv.endpoint, srv.dialAddr, host, qtype)
+			if len(ips) > 0 {
+				break
+			}
+		}
+		if len(ips) > 0 {
+			break
+		}
 	}
 	dnsLogf("lookup %s -> %v", host, ips)
 	if len(ips) > 0 {

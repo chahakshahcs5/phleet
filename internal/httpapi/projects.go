@@ -25,9 +25,7 @@ import (
 )
 
 const (
-	portRangeStart = 4100
-	portRangeEnd   = 4999
-	maxReplicas    = 5
+	maxReplicas = 5
 )
 
 var (
@@ -95,9 +93,12 @@ func isTerminalDeploy(s string) bool {
 }
 
 func (s *Server) appSuffix() string {
+	if base := s.BaseDomain(); base != "" {
+		return base
+	}
 	_, fleetHost := s.Edge()
-	if fleetHost != "" && strings.HasPrefix(fleetHost, "fleet.") {
-		return strings.TrimPrefix(fleetHost, "fleet.")
+	if fleetHost != "" && strings.HasPrefix(strings.ToLower(fleetHost), "fleet.") {
+		return fleetHost[len("fleet."):]
 	}
 	return "localhost"
 }
@@ -416,7 +417,7 @@ func (s *Server) normalizeCustomHostname(v, projectID string) (string, error) {
 	if v == "localhost" || isPrivateHost(v) {
 		return "", errors.New("custom domain must be a public hostname")
 	}
-	if _, fleetHost := s.Edge(); fleetHost != "" && strings.EqualFold(v, fleetHost) {
+	if s.isPanelHost(v) {
 		return "", errors.New("custom domain cannot be the panel hostname")
 	}
 	if p, err := s.st.GetProjectByHostname(v); err == nil && p.ID != projectID {
@@ -433,7 +434,8 @@ func (s *Server) allocatePort(serverID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for p := portRangeStart; p <= portRangeEnd; p++ {
+	rng := s.cfg.ResolvedAppPorts()
+	for p := rng.Start; p <= rng.End; p++ {
 		if !used[p] {
 			return p, nil
 		}

@@ -332,14 +332,14 @@ export default function Dashboard() {
             <EmptyState icon={<Smartphone size={22} />} title="No phones registered">
               <p>
                 Start phleetd, then run the bootstrap script inside Termux with the agent token
-                from <span className="font-mono text-zinc-400">%ProgramData%\phleet\agent_token</span>.
+                from <span className="font-mono text-zinc-400">&lt;data-dir&gt;/agent_token</span>.
               </p>
               <pre className="mt-3 overflow-x-auto rounded-lg bg-zinc-950 p-3 text-left font-mono text-[10px] leading-relaxed text-zinc-400 ring-1 ring-zinc-800">
-{`curl -fsSL ${publicUrl || 'https://fleet.example.com'}/download/bootstrap.sh \\
-  | bash -s -- --server ${publicUrl || 'https://fleet.example.com'} --token <agent-token>`}
+{`curl -fsSL ${publicUrl || window.location.origin}/download/bootstrap.sh \\
+  | bash -s -- --server ${publicUrl || window.location.origin} --token <agent-token>`}
               </pre>
               <p className="mt-3">
-                No domain yet? Point the phone at <span className="font-mono text-zinc-400">http://&lt;pc-lan-ip&gt;:8080</span>{' '}
+                No domain yet? Point the phone at <span className="font-mono text-zinc-400">http://&lt;lan-ip&gt;:&lt;port&gt;</span>{' '}
                 — the agent dials out, so no ports need to be opened.
               </p>
               <Link
