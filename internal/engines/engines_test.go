@@ -336,7 +336,7 @@ func TestExtendedCatalogAndRuntimes(t *testing.T) {
 			t.Fatalf("container service %q has wrong runtime config: %+v", id, e)
 		}
 		bootstrap := e.Install(p)
-		for _, want := range []string{"ruri/releases/download/v3.9.5", "rurima/releases/download/v0.9.2", "pkg install -y udocker", "udocker-1.3.17.tar.gz"} {
+		for _, want := range []string{"ruri/releases/download/v3.9.5", "rurima/releases/download/v0.9.2", "install -y udocker", "udocker-1.3.17.tar.gz"} {
 			if !strings.Contains(bootstrap, want) {
 				t.Fatalf("container service %q bootstrap script missing %q:\n%s", id, want, bootstrap)
 			}

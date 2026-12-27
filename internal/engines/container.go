@@ -105,9 +105,11 @@ if [ "$(id -u)" = "0" ]; then
   exit 0
 fi
 if command -v pkg >/dev/null 2>&1; then
-  pkg install -y proot python curl tar
+  export DEBIAN_FRONTEND=noninteractive
+  dpkg --force-confdef --force-confold --configure -a >/dev/null 2>&1 || true
+  apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y proot python curl tar || pkg install -y proot python curl tar
   # Termux ships a patched udocker package (optional fallback to tarball below).
-  pkg install -y udocker || true
+  apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y udocker || true
   if command -v udocker >/dev/null 2>&1; then
     udocker install || true
     exit 0
