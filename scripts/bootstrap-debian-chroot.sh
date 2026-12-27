@@ -185,6 +185,39 @@ if [ ! -f "$BIN" ]; then
 fi
 chmod 755 "$BIN"
 chroot "$ROOT" chown "$USER_NAME:$USER_NAME" "$INNER/bin/phleet-agent"
+mkdir -p "$HOST_DIR/state/bin"
+ln -sf "$INNER/bin/phleet-agent" "$HOST_DIR/state/bin/phleet-agent"
+chroot "$ROOT" chown -h "$USER_NAME:$USER_NAME" "$INNER/state/bin/phleet-agent"
+
+# Install static ruri + rurima for near-native OCI containers via the root rurid helper.
+if [ ! -x "$ROOT/usr/local/bin/ruri" ] || [ ! -x "$ROOT/usr/local/bin/rurima" ]; then
+  case "$(uname -m)" in
+    aarch64|arm64) RURI_ARCH="aarch64" ;;
+    x86_64|amd64) RURI_ARCH="x86_64" ;;
+    *) RURI_ARCH="" ;;
+  esac
+  if [ -n "$RURI_ARCH" ]; then
+    say "installing ruri v3.9.5 + rurima v0.9.2 inside Debian"
+    chroot "$ROOT" /bin/sh -c '
+      set -e
+      TMP="$(mktemp -d)"
+      trap "rm -rf \"$TMP\"" EXIT
+      cd "$TMP"
+      if [ ! -x /usr/local/bin/ruri ]; then
+        curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 "https://github.com/RuriOSS/ruri/releases/download/v3.9.5/$1.tar" -o ruri.tar
+        mkdir -p ruri_ext && tar -xf ruri.tar -C ruri_ext
+        SRC="$(find ruri_ext -type f -name ruri | head -n 1)"
+        [ -n "$SRC" ] && cp "$SRC" /usr/local/bin/ruri.tmp && chmod 755 /usr/local/bin/ruri.tmp && mv -f /usr/local/bin/ruri.tmp /usr/local/bin/ruri
+      fi
+      if [ ! -x /usr/local/bin/rurima ]; then
+        curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 "https://github.com/RuriOSS/rurima/releases/download/v0.9.2/$1.tar" -o rurima.tar
+        mkdir -p rurima_ext && tar -xf rurima.tar -C rurima_ext
+        SRC="$(find rurima_ext -type f -name rurima | head -n 1)"
+        [ -n "$SRC" ] && cp "$SRC" /usr/local/bin/rurima.tmp && chmod 755 /usr/local/bin/rurima.tmp && mv -f /usr/local/bin/rurima.tmp /usr/local/bin/rurima
+      fi
+    ' -- "$RURI_ARCH" || warn "could not install ruri/rurima; container services will fall back to udocker/proot"
+  fi
+fi
 
 if ! chroot "$ROOT" /bin/sh -c '"$1/bin/phleet-agent" --version' -- "$INNER" >/dev/null 2>&1; then
   die "$BIN is not a working agent binary (wrong architecture?)"
@@ -258,6 +291,10 @@ sleep 5
 if command -v pkill >/dev/null 2>&1; then
   pkill -f "$INNER/bin/phleet-agent" 2>/dev/null || true
 fi
+if [ -x "\$ROOT$INNER/bin/phleet-agent" ] && [ -x "\$ROOT/usr/local/bin/ruri" ] && [ -x "\$ROOT/usr/local/bin/rurima" ]; then
+  chroot "\$ROOT" /bin/sh -c 'mkdir -p /run/phleet; "\$1/bin/phleet-agent" rurid -sock /run/phleet/rurid.sock -group "\$2" -allow-root "/home/\$2/phleet/services"' -- "$INNER" "$USER_NAME" >> /data/debian/phleet-rurid.log 2>&1 &
+  sleep 1
+fi
 chroot "\$ROOT" $RUN_AS >> "\$LOG" 2>&1 &
 EOF
     chmod 700 /data/adb/service.d/98-phleet-debian.sh
@@ -270,6 +307,11 @@ if command -v pkill >/dev/null 2>&1; then
   sleep 1
 fi
 if [ "$FOREGROUND" -eq 0 ]; then
+  if [ -x "$ROOT/usr/local/bin/ruri" ] && [ -x "$ROOT/usr/local/bin/rurima" ]; then
+    chroot "$ROOT" /bin/sh -c 'mkdir -p /run/phleet; "$1/bin/phleet-agent" rurid -sock /run/phleet/rurid.sock -group "$2" -allow-root "/home/$2/phleet/services"' -- "$INNER" "$USER_NAME" >> /data/debian/phleet-rurid.log 2>&1 &
+    sleep 1
+    say "rurid started (logs: /data/debian/phleet-rurid.log)"
+  fi
   chroot "$ROOT" $RUN_AS >> /data/debian/phleet-agent.log 2>&1 &
   sleep 3
   if pgrep -f "$INNER/bin/phleet-agent" >/dev/null 2>&1; then
