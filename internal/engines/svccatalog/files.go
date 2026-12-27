@@ -289,7 +289,8 @@ func init() {
 				DataMount:     "/app/data",
 				Env: func(p Params) map[string]string {
 					return map[string]string{
-						"JWT_SECRET":  p.Password,
+						"PORT":         strconv.Itoa(port(p)),
+						"JWT_SECRET":   p.Password,
 						"HTTP_ALLOWED": "true",
 					}
 				},

@@ -71,6 +71,7 @@ type Engine struct {
 	Runtime        string   `json:"runtime,omitempty"`
 	COOPCOEP       bool     `json:"coopCoep,omitempty"`
 	ContainerImage string   `json:"containerImage,omitempty"`
+	ContainerPort  int      `json:"containerPort,omitempty"`
 	Ingress        bool     `json:"ingress"`
 	Requires      []string `json:"requires,omitempty"`
 	Package       string   `json:"package"`

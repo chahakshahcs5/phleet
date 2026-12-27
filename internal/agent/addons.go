@@ -401,8 +401,9 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		Embedded:     eng.Embedded,
 		Role:         spec.Role,
 		Epoch:        spec.Epoch,
-		Port:         spec.Port,
-		StartCmd:     eng.Run(params),
+		Port:          spec.Port,
+		ContainerPort: eng.ContainerPort,
+		StartCmd:      eng.Run(params),
 		HealthCmd:    eng.Health(params),
 		LagCmd:       lagCmd,
 		LeaseSeconds: spec.LeaseSeconds,
@@ -505,6 +506,12 @@ func (a *Agent) addonControl(req agentproto.AddonControlRequest) error {
 		if req.PurgeData && spec.DataDir != "" {
 			dir, err := a.addonDir(spec.DataDir)
 			if err == nil {
+				rootfs := filepath.Join(dir, "rootfs")
+				if st, serr := os.Stat(rootfs); serr == nil && st.IsDir() {
+					if rerr := removeRuriRootfsViaHelper(a.ctx, rootfs); rerr != nil {
+						a.log.Warn("rurid rootfs cleanup failed", "slug", req.Slug, "rootfs", rootfs, "err", rerr)
+					}
+				}
 				_ = os.RemoveAll(dir)
 			}
 			_ = os.RemoveAll(a.appBase(req.Slug))

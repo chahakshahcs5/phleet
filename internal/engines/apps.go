@@ -65,6 +65,7 @@ func buildService(spec svccatalog.Spec) *Engine {
 	} else if runtime == "container" && spec.Container != nil {
 		cs := spec.Container
 		e.ContainerImage = cs.Image
+		e.ContainerPort = cs.ContainerPort
 		e.Binaries = nil
 		e.Install = func(Params) string { return ContainerRuntimeInstallScript() }
 		e.Init = func(p Params) string { return containerPullScript(cs, p) }

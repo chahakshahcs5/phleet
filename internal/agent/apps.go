@@ -53,7 +53,12 @@ type AppSpec struct {
 	Embedded bool   `json:"embedded,omitempty"`
 	Role     string `json:"role,omitempty"`
 	Epoch    int    `json:"epoch,omitempty"`
-	Port     int    `json:"port"`
+	Port     int `json:"port"`
+	// ContainerPort is the image's default listening port for OCI containers.
+	// On host-network runtimes (udocker P2 / ruri), when the container ignores
+	// port env vars and listens on ContainerPort instead of Port, the agent
+	// transparently forwards 127.0.0.1:Port -> 127.0.0.1:ContainerPort.
+	ContainerPort int `json:"containerPort,omitempty"`
 	// InternalPort is the loopback port the app binds to. The public Port is
 	// owned by the agent's switchboard proxy, which lets a new release become
 	// healthy before the old one is stopped.
@@ -93,6 +98,7 @@ type appProcess struct {
 	startedAt time.Time
 	proxy     *appProxy
 	static    *staticServer
+	fwd       *loopbackForwarder
 }
 
 func (a *Agent) appBase(slug string) string {
@@ -526,6 +532,11 @@ func (a *Agent) spawnProcess(p *appProcess, spec AppSpec) error {
 		return err
 	}
 
+	var openTargets map[string]bool
+	if spec.ContainerPort > 0 && spec.ContainerPort != spec.Port {
+		openTargets = snapshotOpenTargets(spec.ContainerPort)
+	}
+
 	cmd := exec.Command(a.shPath, "-c", spec.StartCmd)
 	cmd.Dir = spec.ReleaseDir
 	cmd.Env = appEnv(spec)
@@ -537,13 +548,20 @@ func (a *Agent) spawnProcess(p *appProcess, spec AppSpec) error {
 		return err
 	}
 
+	var fwd *loopbackForwarder
+	if spec.ContainerPort > 0 && spec.ContainerPort != spec.Port {
+		fwd = startLoopbackForwarder(a.ctx, spec.Slug, spec.Port, spec.ContainerPort, openTargets, a.log)
+	}
+
 	done := make(chan struct{})
 	p.mu.Lock()
+	prevFwd := p.fwd
 	p.gen++
 	gen := p.gen
 	p.spec = spec
 	p.cmd = cmd
 	p.done = done
+	p.fwd = fwd
 	p.status = "running"
 	p.pid = cmd.Process.Pid
 	p.lastError = ""
@@ -551,6 +569,9 @@ func (a *Agent) spawnProcess(p *appProcess, spec AppSpec) error {
 	p.logPath = logPath
 	p.startedAt = time.Now()
 	p.mu.Unlock()
+	if prevFwd != nil {
+		prevFwd.close()
+	}
 	writePIDFile(a.appPIDPath(spec.Slug), cmd.Process.Pid)
 	a.saveApps()
 	a.log.Info("app started", "slug", spec.Slug, "pid", cmd.Process.Pid, "port", spec.Port)
@@ -569,17 +590,25 @@ func (a *Agent) waitProcess(p *appProcess, cmd *exec.Cmd, logFile *os.File, done
 	}
 	p.cmd = nil
 	p.pid = 0
+	fwd := p.fwd
+	p.fwd = nil
 	_ = os.Remove(a.appPIDPath(p.spec.Slug))
 	if p.stopping {
 		p.stopping = false
 		p.status = "stopped"
 		p.mu.Unlock()
+		if fwd != nil {
+			fwd.close()
+		}
 		close(done)
 		return
 	}
 	if p.deploying {
 		p.status = "deploying"
 		p.mu.Unlock()
+		if fwd != nil {
+			fwd.close()
+		}
 		close(done)
 		return
 	}
@@ -611,6 +640,9 @@ func (a *Agent) waitProcess(p *appProcess, cmd *exec.Cmd, logFile *os.File, done
 		delay = 30 * time.Second
 	}
 	p.mu.Unlock()
+	if fwd != nil {
+		fwd.close()
+	}
 	close(done)
 	a.saveApps()
 	a.log.Warn("app exited, restarting", "slug", spec.Slug, "err", err, "in", delay)
@@ -639,10 +671,15 @@ func (a *Agent) stopProcess(p *appProcess) {
 	pid := p.pid
 	spec := p.spec
 	static := p.static
+	fwd := p.fwd
+	p.fwd = nil
 	if cmd == nil && pid <= 0 && static == nil {
 		p.status = "stopped"
 		p.stopping = false
 		p.mu.Unlock()
+		if fwd != nil {
+			fwd.close()
+		}
 		return
 	}
 	sig := stopSignal(spec.StopSignal)
@@ -654,6 +691,9 @@ func (a *Agent) stopProcess(p *appProcess) {
 	p.mu.Unlock()
 	a.log.Info("stopping app", "slug", spec.Slug, "pid", pid, "cmd", cmd != nil, "static", static != nil)
 
+	if fwd != nil {
+		fwd.close()
+	}
 	if static != nil {
 		static.close()
 	}

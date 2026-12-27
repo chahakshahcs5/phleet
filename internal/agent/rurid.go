@@ -282,6 +282,35 @@ func RunRurid(args []string) error {
 			flusher.Flush()
 		}
 	})
+	mux.HandleFunc("/remove", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Rootfs string `json:"rootfs"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req); err != nil {
+			http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		rootfs, err := validateRuridPath(*allowRoot, req.Rootfs)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		if err := umountRuriRootfs(r.Context(), ruriBin, rootfs); err != nil {
+			http.Error(w, "refusing to remove mounted rootfs: "+err.Error(), http.StatusConflict)
+			return
+		}
+		log.Info("rurid remove", "rootfs", rootfs)
+		if err := os.RemoveAll(rootfs); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	})
 	mux.HandleFunc("/run", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -385,6 +414,34 @@ func streamCmdToWriter(cmd *exec.Cmd, w io.Writer, flusher http.Flusher) error {
 	<-done
 	_ = pr.Close()
 	return err
+}
+
+func removeRuriRootfsViaHelper(ctx context.Context, rootfs string) error {
+	if !ruridSocketAvailable() {
+		return nil
+	}
+	b, err := json.Marshal(map[string]string{"rootfs": rootfs})
+	if err != nil {
+		return err
+	}
+	rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodPost, "http://unix/remove", bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	cl := newUnixHTTPClient(ruridSocketPath(), 30*time.Second)
+	resp, err := cl.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("rurid remove HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	return nil
 }
 
 // RunRuriClient is the unprivileged client side invoked by container scripts.
