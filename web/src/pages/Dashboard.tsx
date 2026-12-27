@@ -70,9 +70,11 @@ function ServerCard({ server }: { server: Server }) {
             <div className="truncate text-[11px] text-zinc-500">{server.hostname || server.id.slice(0, 8)}</div>
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
           {server.drain ? <Badge tone="warn">drained</Badge> : null}
           {server.caps?.root ? <Badge tone="warn">root</Badge> : null}
+          {server.online && server.caps?.updatePubPinned === false ? <Badge tone="warn">no update key</Badge> : null}
+          {server.online && (server.caps?.runsvdirCount ?? 0) > 1 ? <Badge tone="warn">2+ runsvdir</Badge> : null}
           <Badge tone={server.online ? 'good' : 'neutral'}>{server.online ? 'online' : 'offline'}</Badge>
         </div>
       </div>

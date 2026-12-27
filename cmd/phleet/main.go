@@ -35,6 +35,8 @@ func main() {
 	switch os.Args[1] {
 	case "setup-cloudflare":
 		os.Exit(setupCloudflare(os.Args[2:]))
+	case "migrate-domain":
+		os.Exit(migrateDomain(os.Args[2:]))
 	case "doctor":
 		os.Exit(doctor(os.Args[2:]))
 	case "servers":
@@ -68,6 +70,8 @@ func usage() {
 
   phleet setup-cloudflare -domain example.com [flags]
       Create the tunnel, wildcard DNS and (optionally) the cloudflared service.
+  phleet migrate-domain -domain new.example.com [-panel-host HOST] [-cleanup-old] [-dry-run]
+      Move DNS, tunnel ingress, and cloudflare.json to a new Cloudflare zone.
 
   phleet doctor [flags]        Check tunnel, DNS and local control plane health.
   phleet servers [flags]       List registered phones.
@@ -258,6 +262,142 @@ func setupCloudflare(args []string) int {
 	fmt.Println("       Add a bypass policy for path /agent so phones can connect.")
 	fmt.Printf("    3. On each phone: bootstrap-termux.sh --server https://%s --token <agent-token>\n", panelHost)
 	fmt.Println("       agent token: " + filepath.Join(cfg.DataDir, config.AgentFile))
+	return 0
+}
+
+func migrateDomain(args []string) int {
+	fs := flag.NewFlagSet("migrate-domain", flag.ExitOnError)
+	dataDir := fs.String("data", config.DefaultDataDir(), "data directory")
+	domain := fs.String("domain", "", "new Cloudflare zone, e.g. phleet.example.com")
+	panelHostFlag := fs.String("panel-host", "", "panel hostname (default fleet.<domain>; @ for apex)")
+	token := fs.String("token", os.Getenv("CLOUDFLARE_API_TOKEN"), "Cloudflare API token (defaults to cloudflare.json token)")
+	local := fs.String("local", "", "local control plane URL (defaults to cloudflare.json localUrl)")
+	cleanupOld := fs.Bool("cleanup-old", true, "delete phleet-managed CNAME records from the previous zone")
+	dryRun := fs.Bool("dry-run", false, "print planned actions without changing Cloudflare or local config")
+	_ = fs.Parse(args)
+
+	if strings.TrimSpace(*domain) == "" {
+		fmt.Fprintln(os.Stderr, "error: -domain is required")
+		return 2
+	}
+	newDomain := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(*domain, ".")))
+	cfg, err := config.Load(*dataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	oldConf, err := cloudflare.LoadConfig(cfg.CloudflaredConfig())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error: existing cloudflare.json not found; use setup-cloudflare instead")
+		return 1
+	}
+	apiToken := strings.TrimSpace(*token)
+	if apiToken == "" {
+		apiToken = oldConf.APIToken
+	}
+	if apiToken == "" {
+		fmt.Fprintln(os.Stderr, "error: set CLOUDFLARE_API_TOKEN or pass -token")
+		return 2
+	}
+	localURL := strings.TrimSpace(*local)
+	if localURL == "" {
+		localURL = oldConf.LocalURL
+	}
+	if localURL == "" {
+		localURL = "http://127.0.0.1:8080"
+	}
+	newPanel := cloudflare.NormalizePanelHost(newDomain, *panelHostFlag)
+	newDNS := (cloudflare.Config{Domain: newDomain, PanelHost: newPanel}).DNSNames()
+	target := oldConf.TunnelID + ".cfargotunnel.com"
+
+	if *dryRun {
+		fmt.Printf("DRY RUN: %s (%s) -> %s (%s)\n", oldConf.Domain, oldConf.ResolvedPanelHost(), newDomain, newPanel)
+		fmt.Printf("  tunnel:  %s (reused)\n", oldConf.TunnelID)
+		fmt.Printf("  upsert:  %s -> CNAME %s\n", strings.Join(newDNS, ", "), target)
+		if *cleanupOld && oldConf.ZoneID != "" && !strings.EqualFold(oldConf.Domain, newDomain) {
+			fmt.Printf("  cleanup: remove managed-by-phleet CNAMEs on %s pointing to %s\n", oldConf.Domain, target)
+		}
+		return 0
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	cf := cloudflare.New(apiToken)
+
+	step("looking up zone " + newDomain)
+	zone, err := cf.Zone(ctx, newDomain)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "  ✗", err)
+		return 1
+	}
+	ok("zone " + zone.ID + " (" + zone.Status + ")")
+
+	step("upserting DNS records on " + newDomain)
+	for _, name := range newDNS {
+		res, err := cf.UpsertCNAME(ctx, zone.ID, name, target)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "  ✗ %s: %v\n", name, err)
+			return 1
+		}
+		ok(fmt.Sprintf("%s CNAME %s (%s)", name, target, res))
+	}
+
+	step("updating tunnel ingress")
+	ingress := []cloudflare.Ingress{
+		{Hostname: newPanel, Service: localURL},
+		{Service: localURL},
+	}
+	if err := cf.PutConfiguration(ctx, oldConf.AccountID, oldConf.TunnelID, ingress); err != nil {
+		fmt.Fprintln(os.Stderr, "  ✗", err)
+		return 1
+	}
+	ok(newPanel + " and *." + newDomain + " -> " + localURL)
+
+	if *cleanupOld && oldConf.ZoneID != "" && oldConf.ZoneID != zone.ID {
+		step("cleaning phleet-managed CNAMEs on " + oldConf.Domain)
+		for _, oldName := range oldConf.DNSNames() {
+			recs, err := cf.DNSRecords(ctx, oldConf.ZoneID, oldName)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "  ! list %s: %v\n", oldName, err)
+				continue
+			}
+			for _, rec := range recs {
+				if strings.EqualFold(rec.Type, "CNAME") && strings.EqualFold(rec.Content, target) && rec.Comment == "managed by phleet" {
+					if err := cf.DeleteDNSRecord(ctx, oldConf.ZoneID, rec.ID); err != nil {
+						fmt.Fprintf(os.Stderr, "  ! delete %s: %v\n", rec.Name, err)
+					} else {
+						ok("deleted " + rec.Name)
+					}
+				}
+			}
+		}
+	}
+
+	bak := fmt.Sprintf("%s.pre-migrate-%s.bak", cfg.CloudflaredConfig(), time.Now().Format("20060102-150405"))
+	if raw, err := os.ReadFile(cfg.CloudflaredConfig()); err == nil {
+		_ = os.WriteFile(bak, raw, 0o600)
+	}
+	newConf := oldConf
+	newConf.Domain = newDomain
+	newConf.PanelHost = newPanel
+	newConf.ZoneID = zone.ID
+	newConf.APIToken = apiToken
+	newConf.LocalURL = localURL
+	if err := cloudflare.SaveConfig(cfg.CloudflaredConfig(), newConf); err != nil {
+		fmt.Fprintln(os.Stderr, "error saving cloudflare.json:", err)
+		return 1
+	}
+	ok("saved " + cfg.CloudflaredConfig() + " (backup: " + bak + ")")
+
+	if st, err := store.Open(cfg.DBPath()); err == nil {
+		if srvs, err := st.ListServers(); err == nil && len(srvs) > 0 {
+			step("phones to update (~/.phleet/agent.env)")
+			for _, s := range srvs {
+				fmt.Printf("  - %s (%s): set PHLEET_URL=https://%s and restart phleet-agent\n", s.Name, s.Status, newPanel)
+			}
+		}
+		_ = st.Close()
+	}
 	return 0
 }
 

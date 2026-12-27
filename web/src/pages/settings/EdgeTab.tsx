@@ -1,12 +1,47 @@
+import { useQuery } from '@tanstack/react-query'
 import { Cloud } from 'lucide-react'
 import TunnelCard from '../../components/TunnelCard'
-import { Card } from '../../components/ui'
+import { Card, KeyValue } from '../../components/ui'
 import { sectionLabelClass } from './shared'
 
+interface EdgeStatus {
+  publicUrl: string
+  panelHost: string
+  baseDomain: string
+  appPorts: string
+  bridgePorts: string
+  relayPorts: string
+  addr: string
+}
+
 export default function EdgeTab() {
+  const status = useQuery<EdgeStatus>({
+    queryKey: ['edge-status'],
+    queryFn: async () => {
+      const r = await fetch('/api/edge/status', { credentials: 'include' })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      return r.json()
+    },
+  })
+
   return (
     <div className="space-y-4">
       <TunnelCard />
+
+      {status.data ? (
+        <Card className="p-4">
+          <div className={sectionLabelClass}>Active routing and ports</div>
+          <div className="mt-3 grid gap-x-8 sm:grid-cols-2">
+            <KeyValue label="Public URL"><span className="font-mono">{status.data.publicUrl || 'local only'}</span></KeyValue>
+            <KeyValue label="Panel host"><span className="font-mono">{status.data.panelHost || '—'}</span></KeyValue>
+            <KeyValue label="Base domain"><span className="font-mono">{status.data.baseDomain || '—'}</span></KeyValue>
+            <KeyValue label="Listen address"><span className="font-mono">{status.data.addr || '—'}</span></KeyValue>
+            <KeyValue label="App ports"><span className="font-mono">{status.data.appPorts}</span></KeyValue>
+            <KeyValue label="Bridge ports"><span className="font-mono">{status.data.bridgePorts}</span></KeyValue>
+            <KeyValue label="Relay ports"><span className="font-mono">{status.data.relayPorts}</span></KeyValue>
+          </div>
+        </Card>
+      ) : null}
 
       <Card className="p-4">
         <div className={sectionLabelClass}>

@@ -265,6 +265,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	go a.leaseLoop(ctx)
 	go a.capsLoop(ctx)
 	go a.updateLoop(ctx)
+	go a.logRotateLoop(ctx)
 	backoff := time.Second
 	attempt := 0
 	for {
@@ -928,24 +929,26 @@ func probeCaps() map[string]any {
 			(found["git"] && (found["node"] || found["python3"] || found["go"]))
 	}
 	return map[string]any{
-		"root":          os.Geteuid() == 0,
-		"termux":        termux,
-		"userland":      userland,
-		"android":       android,
-		"pkgManager":    manager,
-		"pkgInstall":    pkgInstall,
-		"ip":            primaryIPv4(),
-		"sshPort":       sshPort(),
-		"termuxApi":     found["termux-battery-status"],
-		"adb":           found["adb"],
-		"pkg":           hasPkg,
-		"tools":         found,
-		"engines":       installed,
-		"thermalZones":  thermal,
-		"battery":       batteryErr == nil,
-		"chargeControl": fileExists("/sys/class/power_supply/battery/input_current_limit"),
-		"cpus":          runtime.NumCPU(),
-		"home":          home,
+		"root":            os.Geteuid() == 0,
+		"termux":          termux,
+		"userland":        userland,
+		"android":         android,
+		"pkgManager":      manager,
+		"pkgInstall":      pkgInstall,
+		"ip":              primaryIPv4(),
+		"sshPort":         sshPort(),
+		"termuxApi":       found["termux-battery-status"],
+		"adb":             found["adb"],
+		"pkg":             hasPkg,
+		"tools":           found,
+		"engines":         installed,
+		"thermalZones":    thermal,
+		"battery":         batteryErr == nil,
+		"chargeControl":   fileExists("/sys/class/power_supply/battery/input_current_limit"),
+		"cpus":            runtime.NumCPU(),
+		"home":            home,
+		"updatePubPinned": updatePubPinned(filepath.Join(home, ".phleet", "update.pub")),
+		"runsvdirCount":   countRunsvdirProcesses(),
 		// The agent understands hello.ack and can persist a per-device token.
 		"deviceTokens": true,
 	}

@@ -25,9 +25,22 @@ import (
 )
 
 const (
-	appLogMaxBytes = 5 << 20
-	healthTimeout  = 90 * time.Second
+	appLogMaxBytes          = 5 << 20
+	healthTimeout           = 90 * time.Second
+	defaultMaxCrashRestarts = 10
 )
+
+func maxCrashRestarts() int {
+	raw := strings.TrimSpace(os.Getenv("PHLEET_MAX_CRASH_RESTARTS"))
+	if raw == "" {
+		return defaultMaxCrashRestarts
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return defaultMaxCrashRestarts
+	}
+	return n
+}
 
 var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 var releaseRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -582,6 +595,16 @@ func (a *Agent) waitProcess(p *appProcess, cmd *exec.Cmd, logFile *os.File, done
 		p.lastError = "exited with code 0"
 	}
 	spec := p.spec
+	// Auto-pause non-addon apps after too many consecutive short-lived crashes
+	// so a broken service cannot overheat the phone or burn flash forever.
+	if limit := maxCrashRestarts(); limit > 0 && !isAddonSpec(spec) && p.restarts >= limit {
+		p.lastError = fmt.Sprintf("auto-paused after %d consecutive crashes: %s", p.restarts, p.lastError)
+		p.mu.Unlock()
+		close(done)
+		a.saveApps()
+		a.log.Error("app crash-loop auto-paused", "slug", spec.Slug, "restarts", p.restarts, "err", err)
+		return
+	}
 	delay := time.Duration(1<<minInt(p.restarts, 5)) * time.Second
 	if delay > 30*time.Second {
 		delay = 30 * time.Second

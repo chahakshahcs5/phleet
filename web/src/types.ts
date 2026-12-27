@@ -16,6 +16,8 @@ export interface ServerCaps {
   chargeControl?: boolean
   cpus?: number
   home?: string
+  updatePubPinned?: boolean
+  runsvdirCount?: number
   [key: string]: unknown
 }
 

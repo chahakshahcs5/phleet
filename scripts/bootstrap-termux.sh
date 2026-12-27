@@ -199,7 +199,7 @@ EOF
 
   # The supervisor itself is normally started by termux-services' profile
   # hook on login; start it here too so provisioning works immediately.
-  if ! pgrep -x runsvdir >/dev/null 2>&1; then
+  if ! pgrep -x runsvdir >/dev/null 2>&1 && ! pgrep -f "runsvdir.*var/service" >/dev/null 2>&1; then
     nohup runsvdir "$SVDIR" >> "$HOME/.phleet/runsvdir.log" 2>&1 &
     sleep 2
   fi

@@ -57,6 +57,22 @@ func (s *Server) isPanelHost(host string) bool {
 	return publicURL != "" && hostMatchesURL(publicURL, host)
 }
 
+func (s *Server) handleEdgeStatus(w http.ResponseWriter, r *http.Request) {
+	publicURL, panelHost := s.Edge()
+	appPorts := s.cfg.ResolvedAppPorts()
+	bridgePorts := s.cfg.ResolvedBridgePorts()
+	relayPorts := s.cfg.ResolvedRelayPorts()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"publicUrl":   publicURL,
+		"panelHost":   panelHost,
+		"baseDomain":  s.BaseDomain(),
+		"appPorts":    fmt.Sprintf("%d-%d", appPorts.Start, appPorts.End),
+		"bridgePorts": fmt.Sprintf("%d-%d", bridgePorts.Start, bridgePorts.End),
+		"relayPorts":  fmt.Sprintf("%d-%d", relayPorts.Start, relayPorts.End),
+		"addr":        s.cfg.Addr,
+	})
+}
+
 // hostGuard keeps unknown public subdomains from serving the panel. Loopback
 // and private-network addresses are always allowed so LAN access keeps working.
 func (s *Server) hostGuard(next http.Handler) http.Handler {

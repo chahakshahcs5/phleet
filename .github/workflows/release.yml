@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v0.17.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Determine version
+        id: ver
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Build UI
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build
+
+      - name: Build release artifacts
+        run: |
+          mkdir -p release
+          LDFLAGS="-X phleet/internal/config.Version=${{ steps.ver.outputs.version }}"
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o release/phleetd-windows-amd64.exe ./cmd/phleetd
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o release/phleet-windows-amd64.exe ./cmd/phleet
+          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o release/phleetd-linux-amd64 ./cmd/phleetd
+          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o release/phleet-linux-amd64 ./cmd/phleet
+
+          # Android 10 seccomp blocks pidfd_open used by Go 1.23+; keep ARM agents on Go 1.22.
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOTOOLCHAIN=go1.22.12 \
+            GOFLAGS="-modfile=$PWD/go122.mod" \
+            go build -trimpath -ldflags "-s -w $LDFLAGS" -o release/phleet-agent-linux-arm64 ./cmd/phleet-agent
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 GOTOOLCHAIN=go1.22.12 \
+            GOFLAGS="-modfile=$PWD/go122.mod" \
+            go build -trimpath -ldflags "-s -w $LDFLAGS" -o release/phleet-agent-linux-arm ./cmd/phleet-agent
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -ldflags "-s -w $LDFLAGS" -o release/phleet-agent-linux-amd64 ./cmd/phleet-agent
+
+          cp scripts/bootstrap-termux.sh release/bootstrap.sh
+          cp scripts/bootstrap-android-root.sh release/bootstrap-root.sh
+          cp scripts/bootstrap-debian-chroot.sh release/bootstrap-debian.sh
+          (cd release && sha256sum * > SHA256SUMS)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: release/*

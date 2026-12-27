@@ -75,6 +75,7 @@ func (s *Server) alertLoop(ctx context.Context) {
 }
 
 func (s *Server) evaluateAlerts() {
+	defer s.evaluateBatteryGuard()
 	rules := s.loadRules()
 	servers, err := s.st.ListServers()
 	if err != nil {

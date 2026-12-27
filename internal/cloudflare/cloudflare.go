@@ -116,6 +116,7 @@ type DNSRecord struct {
 	Type    string `json:"type"`
 	Content string `json:"content"`
 	Proxied bool   `json:"proxied"`
+	Comment string `json:"comment,omitempty"`
 }
 
 func (c *Client) Verify(ctx context.Context) error {
@@ -227,6 +228,11 @@ func (c *Client) UpsertCNAME(ctx context.Context, zoneID, name, target string) (
 		return "", err
 	}
 	return "updated", nil
+}
+
+// DeleteDNSRecord deletes a DNS record by ID.
+func (c *Client) DeleteDNSRecord(ctx context.Context, zoneID, recordID string) error {
+	return c.do(ctx, http.MethodDelete, fmt.Sprintf("/zones/%s/dns_records/%s", zoneID, recordID), nil, nil)
 }
 
 func truncate(s string, n int) string {
