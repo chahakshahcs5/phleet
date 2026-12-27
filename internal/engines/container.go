@@ -244,6 +244,13 @@ if command -v udocker >/dev/null 2>&1; then
     export UDOCKER_USE_PROOT_EXECUTABLE="$(command -v proot)"
   fi
   udocker setup --execmode=P2 "$NAME" >/dev/null 2>&1 || true
+  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.
+  if [ "%[11]d" = "80" ]; then
+    CID="$(udocker ps | awk -v n="'$NAME'" '$0 ~ n {print $1; exit}')"
+    if [ -n "$CID" ] && [ -f "$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf" ]; then
+      sed -i 's/listen[[:space:]]\+80;/listen 127.0.0.1:%[10]d;/g' "$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf"
+    fi
+  fi
   exec udocker run --publish="%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[7]s "$NAME"%[9]s
 fi
 if command -v docker >/dev/null 2>&1; then
