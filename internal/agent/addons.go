@@ -501,6 +501,7 @@ func (a *Agent) addonControl(req agentproto.AddonControlRequest) error {
 		delete(a.apps, req.Slug)
 		a.appsMu.Unlock()
 		a.saveApps()
+		_ = os.Remove(filepath.Join(a.appBase(req.Slug), "logs", "app.log"))
 		if req.PurgeData && spec.DataDir != "" {
 			dir, err := a.addonDir(spec.DataDir)
 			if err == nil {

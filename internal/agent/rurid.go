@@ -250,6 +250,10 @@ func RunRurid(args []string) error {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		if err := umountRuriRootfs(r.Context(), ruriBin, rootfs); err != nil {
+			http.Error(w, "refusing to replace mounted rootfs: "+err.Error(), http.StatusConflict)
+			return
+		}
 		_ = os.RemoveAll(rootfs)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		flusher, _ := w.(http.Flusher)
@@ -703,6 +707,40 @@ func fetchOCIConfig(ctx context.Context, image, arch string) (*ociRuntimeConfig,
 		}
 	}
 	return out, nil
+}
+
+// umountRuriRootfs unmounts any leftover ruri bind mounts under rootfs before
+// removal and refuses to continue if mounts still exist under rootfs.
+func umountRuriRootfs(ctx context.Context, ruriBin, rootfs string) error {
+	if !hasMountUnder(rootfs) {
+		return nil
+	}
+	uctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(uctx, ruriBin, "-U", rootfs).Run()
+	if hasMountUnder(rootfs) {
+		return fmt.Errorf("mounts still active under %s", rootfs)
+	}
+	return nil
+}
+
+func hasMountUnder(dir string) bool {
+	b, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return false
+	}
+	prefix := filepath.Clean(dir)
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		mp := fields[1]
+		if mp == prefix || strings.HasPrefix(mp, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // buildRuriArgs assembles the exact ruri command line merging OCI image

@@ -47,16 +47,17 @@ export default function ServiceDetail() {
     refetchInterval: 8000,
     enabled: !!id,
   })
+  const isProvisioning = query.data?.service.status === 'provisioning'
   const logs = useQuery({
     queryKey: ['service-logs', id],
     queryFn: () => api.serviceLogs(id, 300),
     refetchInterval: 5000,
-    enabled: !!id && tab === 'logs',
+    enabled: !!id && tab === 'logs' && !isProvisioning,
   })
   const provisionLogs = useQuery({
     queryKey: ['service-provision-logs', id],
     queryFn: () => api.addonLogs(id, 300),
-    refetchInterval: query.data?.service.status === 'provisioning' ? 3000 : 8000,
+    refetchInterval: isProvisioning ? 3000 : 8000,
     enabled: !!id && tab === 'logs',
   })
   const backups = useQuery({
@@ -294,18 +295,24 @@ export default function ServiceDetail() {
                   : 'no provisioning output yet'}
               </pre>
             </Card>
-            <Card className="p-4">
-              <div className="flex items-center justify-between">
-                <div className="text-[10px] font-medium tracking-widest text-zinc-500 uppercase">Service runtime logs</div>
-                <span className="text-[10px] text-zinc-600">
-                  {logs.data?.logs ? `${logs.data.logs.split('\n').length} lines` : '0 lines'}
-                  {logs.data?.truncated ? ' · truncated' : ''}
-                </span>
-              </div>
-              <pre className="mt-2 max-h-[50vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-zinc-300 ring-1 ring-zinc-800">
-                {logs.data?.logs || 'no runtime output yet'}
-              </pre>
-            </Card>
+            {isProvisioning ? (
+              <p className="text-[11px] text-zinc-500">
+                Service runtime logs will appear once provisioning finishes.
+              </p>
+            ) : (
+              <Card className="p-4">
+                <div className="flex items-center justify-between">
+                  <div className="text-[10px] font-medium tracking-widest text-zinc-500 uppercase">Service runtime logs</div>
+                  <span className="text-[10px] text-zinc-600">
+                    {logs.data?.logs ? `${logs.data.logs.split('\n').length} lines` : '0 lines'}
+                    {logs.data?.truncated ? ' · truncated' : ''}
+                  </span>
+                </div>
+                <pre className="mt-2 max-h-[50vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-zinc-300 ring-1 ring-zinc-800">
+                  {logs.data?.logs || 'no runtime output yet'}
+                </pre>
+              </Card>
+            )}
           </div>
         ) : null}
 
