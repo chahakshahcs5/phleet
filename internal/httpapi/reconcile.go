@@ -72,6 +72,7 @@ func (s *Server) reconcileAll() {
 	// Retry deployments that were queued while their phone was offline. This
 	// also covers a control-plane restart while the phone was already online.
 	s.dispatchQueuedDeployments("")
+	s.pruneExpiredPreviews()
 	if s.bridges != nil {
 		s.bridges.syncAll()
 	}

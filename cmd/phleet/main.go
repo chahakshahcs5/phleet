@@ -57,6 +57,16 @@ func main() {
 		os.Exit(cliExec(os.Args[2:]))
 	case "totp":
 		os.Exit(totpCommand(os.Args[2:]))
+	case "projects":
+		os.Exit(cliProjects(os.Args[2:]))
+	case "addons":
+		os.Exit(cliAddons(os.Args[2:]))
+	case "backup-remote":
+		os.Exit(cliBackupRemote(os.Args[2:]))
+	case "update":
+		os.Exit(cliUpdate(os.Args[2:]))
+	case "recovery":
+		os.Exit(recoveryCommand(os.Args[2:]))
 	case "version", "-v", "--version":
 		fmt.Println("phleet " + config.Version)
 	default:
@@ -85,6 +95,12 @@ func usage() {
   phleet logs -project ID [-server ID] [-bytes N]
   phleet exec -server ID -command "..." [-timeout SEC]
   phleet totp -disable         Break-glass: remove the admin TOTP secret
+  phleet projects              List projects on the control plane
+  phleet addons                List database/cache/storage addons
+  phleet backup-remote [-sync] Inspect or sync off-site rclone backups
+  phleet update                Trigger agent self-update across all online phones
+  phleet recovery export|import -passphrase "..." [-out FILE|-in FILE]
+                               Passphrase-encrypted recovery kit (keys + DB)
 
 Flags:
   -data DIR        data directory (default ` + config.DefaultDataDir() + `)

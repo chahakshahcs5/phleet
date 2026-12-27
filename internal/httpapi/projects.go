@@ -710,9 +710,10 @@ func (s *Server) buildDeployRequest(p model.Project, pl model.Placement, ref, de
 	if err := s.injectAddonEnv(p, pl.ServerID, env); err != nil {
 		return agentproto.DeployRequest{}, err
 	}
+	migrateCmd, _, _, _, _, _, _ := s.st.GetProjectExtra(p.ID)
 	req := agentproto.DeployRequest{
 		DeploymentID: deploymentID, ProjectID: p.ID, Slug: p.Slug, Name: p.Name,
-		Kind: p.Kind, Ref: ref, Repo: repo, Branch: p.Branch, BuildCmd: p.BuildCmd, StartCmd: p.StartCmd,
+		Kind: p.Kind, Ref: ref, Repo: repo, Branch: p.Branch, BuildCmd: p.BuildCmd, MigrateCmd: migrateCmd, StartCmd: p.StartCmd,
 		StaticDir: p.StaticDir, HealthPath: p.HealthPath, Port: pl.Port, SourcePath: sourcePath,
 		GitAuth: gitAuth, Env: env, Secrets: secretFiles, KeepReleases: 5, RestartPolicy: "always",
 	}
@@ -2108,9 +2109,13 @@ func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 502, err)
 		return
 	}
+	logs := maskSecrets(string(res.Data), s.projectSecretValues(p.ID))
+	if q := r.URL.Query().Get("q"); q != "" {
+		logs = filterLogLines(logs, q, truthy(r.URL.Query().Get("regex")))
+	}
 	writeJSON(w, 200, map[string]any{
 		"slug": res.Slug, "path": res.Path, "size": res.Size, "serverId": target.ServerID,
-		"truncated": res.Truncated, "logs": string(res.Data),
+		"truncated": res.Truncated, "logs": logs,
 	})
 }
 

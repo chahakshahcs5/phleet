@@ -2,7 +2,7 @@
 # On Windows use scripts/build.ps1 instead.
 
 BIN := dist
-VERSION := 0.16.1
+VERSION := 0.17.0
 
 # Go 1.23+ probes pidfd_open when starting a process, which Android 10's
 # seccomp policy kills with SIGSYS. Keep the arm agents on Go 1.22, matching

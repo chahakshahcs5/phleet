@@ -62,6 +62,10 @@ func (a *Agent) updateLoop(ctx context.Context) {
 }
 
 func (a *Agent) checkForUpdate(ctx context.Context) error {
+	return a.checkForUpdateWithAck(ctx, nil)
+}
+
+func (a *Agent) checkForUpdateWithAck(ctx context.Context, beforeExec func()) error {
 	pubRaw, err := os.ReadFile(a.updateKeyPath())
 	if err != nil {
 		return nil // no pinned key: auto-update disabled
@@ -106,7 +110,7 @@ func (a *Agent) checkForUpdate(ctx context.Context) error {
 	}
 	// Do not follow arbitrary unsigned manifest URLs.
 	m.URL = "/download/agent?arch=" + url.QueryEscape(arch)
-	return a.applyUpdate(ctx, m)
+	return a.applyUpdate(ctx, m, beforeExec)
 }
 
 func isNewerVersion(candidate, current string) bool {
@@ -142,7 +146,7 @@ func isNewerVersion(candidate, current string) bool {
 	return false
 }
 
-func (a *Agent) applyUpdate(ctx context.Context, m updateManifest) error {
+func (a *Agent) applyUpdate(ctx context.Context, m updateManifest, beforeExec func()) error {
 	targetURL := a.absoluteURL(m.URL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
@@ -194,6 +198,12 @@ func (a *Agent) applyUpdate(ctx context.Context, m updateManifest) error {
 		return err
 	}
 	a.log.Info("agent updated; restarting", "version", m.Version)
+	if beforeExec != nil {
+		// Acknowledge the RPC before syscall.Exec replaces the process so the
+		// control plane reports success instead of "agent disconnected".
+		beforeExec()
+		time.Sleep(150 * time.Millisecond)
+	}
 	return syscall.Exec(exe, os.Args, os.Environ())
 }
 

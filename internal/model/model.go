@@ -92,6 +92,7 @@ type Project struct {
 	GitAuthEnc       string `json:"-"`
 	Runtime          string `json:"runtime"`
 	BuildCmd         string `json:"buildCmd"`
+	MigrateCmd       string `json:"migrateCmd,omitempty"`
 	StartCmd         string `json:"startCmd"`
 	HealthPath       string `json:"healthPath"`
 	StaticDir        string `json:"staticDir,omitempty"`
@@ -105,6 +106,11 @@ type Project struct {
 	SourceUpdatedAt  int64  `json:"sourceUpdatedAt"`
 	BasicAuthUser    string `json:"basicAuthUser,omitempty"`
 	BasicAuthHash    string `json:"-"`
+	RateLimitRPM     int    `json:"rateLimitRpm,omitempty"`
+	IPAllowlist      string `json:"ipAllowlist,omitempty"`
+	PreviewsEnabled  bool   `json:"previewsEnabled,omitempty"`
+	PreviewPR        int    `json:"previewPr,omitempty"`
+	ExpiresAt        int64  `json:"expiresAt,omitempty"`
 	ParentID         string `json:"parentId,omitempty"`
 	Kind             string `json:"kind"`
 	StackOrder       int    `json:"stackOrder,omitempty"`
@@ -162,6 +168,10 @@ type Addon struct {
 	Epoch            int    `json:"epoch"`
 	DataDir          string `json:"dataDir,omitempty"`
 	SizeLimitMB      int    `json:"sizeLimitMB,omitempty"`
+	QuotaMode        string `json:"quotaMode,omitempty"`
+	MirrorServerID   string `json:"mirrorServerId,omitempty"`
+	MirrorStatus     string `json:"mirrorStatus,omitempty"`
+	MirrorAt         int64  `json:"mirrorAt,omitempty"`
 	ReplicationMode  string `json:"replicationMode"`
 	AutoFailover     bool   `json:"autoFailover"`
 	FailoverAfterSec int    `json:"failoverAfterSec"`
@@ -359,4 +369,99 @@ type NotifyConfig struct {
 	QuietEnd   int  `json:"quietEnd"`
 
 	MaintenanceUntil int64 `json:"maintenanceUntil"`
+}
+
+// AppBackup stores metadata for a PHLEET_DATA_DIR snapshot of a project.
+type AppBackup struct {
+	ID         string `json:"id"`
+	ProjectID  string `json:"projectId"`
+	ServerID   string `json:"serverId"`
+	Status     string `json:"status"`
+	Size       int64  `json:"size"`
+	Checksum   string `json:"checksum,omitempty"`
+	Path       string `json:"-"`
+	Error      string `json:"error,omitempty"`
+	CreatedAt  int64  `json:"createdAt"`
+	FinishedAt int64  `json:"finishedAt"`
+}
+
+// SavedQuery is a reusable SQL/Redis snippet attached to an addon.
+type SavedQuery struct {
+	ID        string `json:"id"`
+	AddonID   string `json:"addonId"`
+	Name      string `json:"name"`
+	Query     string `json:"query"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// Session tracks an issued panel cookie so individual sessions can be listed
+// and revoked server-side.
+type Session struct {
+	ID        string `json:"id"`
+	UserID    string `json:"userId"`
+	Username  string `json:"username"`
+	Role      string `json:"role"`
+	IP        string `json:"ip"`
+	UserAgent string `json:"userAgent"`
+	CreatedAt int64  `json:"createdAt"`
+	ExpiresAt int64  `json:"expiresAt"`
+	RevokedAt int64  `json:"revokedAt,omitempty"`
+}
+
+// PushSubscription is a browser Web Push endpoint registered for alerts.
+type PushSubscription struct {
+	ID        string `json:"id"`
+	Endpoint  string `json:"endpoint"`
+	P256DH    string `json:"p256dh"`
+	Auth      string `json:"auth"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// ThermalGuardConfig controls automatic drain/un-drain based on phone temp.
+type ThermalGuardConfig struct {
+	Enabled      bool     `json:"enabled"`
+	DrainTempC   float64  `json:"drainTempC"`
+	ResumeTempC  float64  `json:"resumeTempC"`
+	DrainedIDs   []string `json:"drainedIds,omitempty"`
+	LastAction   string   `json:"lastAction,omitempty"`
+	LastActionAt int64    `json:"lastActionAt,omitempty"`
+}
+
+// UPSGuardConfig estimates battery runtime when off-charger and optionally
+// pauses non-critical worker workloads.
+type UPSGuardConfig struct {
+	Enabled         bool     `json:"enabled"`
+	MinMinutes      int      `json:"minMinutes"`
+	ShedWorkers     bool     `json:"shedWorkers"`
+	ShedProjectIDs  []string `json:"shedProjectIds,omitempty"`
+	LastRuntimeMins int      `json:"lastRuntimeMins,omitempty"`
+	LastActionAt    int64    `json:"lastActionAt,omitempty"`
+}
+
+// OIDCConfig configures an optional OpenID Connect provider for panel login.
+type OIDCConfig struct {
+	Enabled      bool   `json:"enabled"`
+	Issuer       string `json:"issuer"`
+	ClientID     string `json:"clientId"`
+	ClientSecret string `json:"clientSecret,omitempty"`
+	RedirectURL  string `json:"redirectUrl,omitempty"`
+	DefaultRole  string `json:"defaultRole"`
+}
+
+// Template is a curated one-click starter recipe for creating a project.
+type Template struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Category    string            `json:"category"`
+	Kind        string            `json:"kind"`
+	Description string            `json:"description"`
+	Repo        string            `json:"repo,omitempty"`
+	Branch      string            `json:"branch,omitempty"`
+	BuildCmd    string            `json:"buildCmd,omitempty"`
+	MigrateCmd  string            `json:"migrateCmd,omitempty"`
+	StartCmd    string            `json:"startCmd,omitempty"`
+	StaticDir   string            `json:"staticDir,omitempty"`
+	HealthPath  string            `json:"healthPath,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	Addons      []string          `json:"addons,omitempty"`
 }

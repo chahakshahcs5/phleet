@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: phleet API
-  version: 0.16.1
+  version: 0.17.0
   description: Control-plane API for the phleet personal PaaS.
 servers:
   - url: http://127.0.0.1:8080/api
@@ -118,9 +118,135 @@ paths:
       summary: Verify a backup without touching live data
       responses: { "200": { description: Verified } }
   /addons/{id}/drills:
+    get:
+      summary: List restore drills for an addon
+      responses: { "200": { description: OK } }
     post:
-      summary: Run a restore-readiness drill
+      summary: Run a non-destructive restore drill
       responses: { "202": { description: Started } }
+  /addons/{id}/quota:
+    put:
+      summary: Set addon quota enforcement mode (advisory or readonly)
+      responses: { "200": { description: Updated } }
+  /addons/{id}/mirror:
+    post:
+      summary: Mirror an object storage addon bucket to another phone
+      responses: { "202": { description: Syncing } }
+  /addons/{id}/schema:
+    get:
+      summary: Browse database schema (Postgres, MariaDB, SQLite)
+      responses: { "200": { description: OK } }
+  /addons/{id}/tables/{table}/rows:
+    get:
+      summary: Browse rows from a validated table name
+      responses: { "200": { description: OK } }
+  /addons/{id}/queries:
+    get:
+      summary: List saved query snippets for an addon
+      responses: { "200": { description: OK } }
+    post:
+      summary: Save a query snippet for an addon
+      responses: { "201": { description: Created } }
+  /addons/{id}/queries/{queryId}:
+    delete:
+      summary: Delete a saved query snippet
+      responses: { "200": { description: Deleted } }
+  /templates:
+    get:
+      summary: List curated one-click starter templates
+      responses: { "200": { description: OK } }
+  /projects/parse-manifest:
+    post:
+      summary: Parse a phleet.json, phleet.yaml, or phleet.toml manifest
+      responses: { "200": { description: Parsed manifest } }
+  /projects/{id}/policy:
+    get:
+      summary: Read project migrate command, edge rate limit, IP allowlist, and preview settings
+      responses: { "200": { description: OK } }
+    put:
+      summary: Update project migrate command, edge rate limit, IP allowlist, and preview settings
+      responses: { "200": { description: Updated } }
+  /projects/{id}/backups:
+    get:
+      summary: List PHLEET_DATA_DIR backups for a project
+      responses: { "200": { description: OK } }
+    post:
+      summary: Create a PHLEET_DATA_DIR backup for a project
+      responses: { "202": { description: Started } }
+  /projects/{id}/backups/restore:
+    post:
+      summary: Restore a PHLEET_DATA_DIR backup
+      responses: { "200": { description: Restored } }
+  /projects/{id}/previews:
+    get:
+      summary: List branch/PR preview environments
+      responses: { "200": { description: OK } }
+    post:
+      summary: Create or update a PR preview environment
+      responses: { "201": { description: Created } }
+  /projects/{id}/previews/{pr}:
+    delete:
+      summary: Delete a PR preview environment
+      responses: { "200": { description: Deleted } }
+  /thermal-guard:
+    get:
+      summary: Get thermal auto-drain policy
+      responses: { "200": { description: OK } }
+    put:
+      summary: Update thermal auto-drain policy
+      responses: { "200": { description: Updated } }
+  /ups-guard:
+    get:
+      summary: Get UPS battery runtime shedding policy
+      responses: { "200": { description: OK } }
+    put:
+      summary: Update UPS battery runtime shedding policy
+      responses: { "200": { description: Updated } }
+  /servers/{id}/charge:
+    post:
+      summary: Probe or toggle rooted Android charging control sysfs nodes
+      responses: { "200": { description: OK } }
+  /diagnostics/bundle:
+    get:
+      summary: Download redacted fleet diagnostics zip bundle
+      responses: { "200": { description: Zip stream } }
+  /users/{id}/scopes:
+    get:
+      summary: Get per-project RBAC scopes for a user
+      responses: { "200": { description: OK } }
+    put:
+      summary: Replace per-project RBAC scopes for a user
+      responses: { "200": { description: Updated } }
+  /sessions:
+    get:
+      summary: List active tracked panel sessions
+      responses: { "200": { description: OK } }
+  /sessions/{id}:
+    delete:
+      summary: Revoke one active session
+      responses: { "200": { description: Revoked } }
+  /sessions/revoke-all:
+    post:
+      summary: Revoke all active panel sessions and rotate session epoch
+      responses: { "200": { description: Revoked } }
+  /auth/oidc/config:
+    get:
+      summary: Get redacted OIDC configuration
+      responses: { "200": { description: OK } }
+    put:
+      summary: Configure optional OIDC SSO login
+      responses: { "200": { description: Updated } }
+  /push/vapid-key:
+    get:
+      summary: Get the VAPID public key for Web Push subscriptions
+      responses: { "200": { description: OK } }
+  /push/subscribe:
+    post:
+      summary: Register a browser Web Push subscription
+      responses: { "201": { description: Created } }
+    delete:
+      summary: Remove a browser Web Push subscription
+      responses: { "200": { description: Deleted } }
   /addons/{id}/usage:
     get:
       summary: Current data size for an addon

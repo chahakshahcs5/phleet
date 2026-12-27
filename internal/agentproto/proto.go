@@ -32,6 +32,8 @@ const (
 	TypeAppLogs       = "app.logs"
 	TypeAppControl    = "app.control"
 	TypeAppReleases   = "app.releases"
+	TypeAppBackup     = "app.backup"
+	TypeAppRestore    = "app.restore"
 
 	TypeAddonProvision = "addon.provision"
 	TypeAddonControl   = "addon.control"
@@ -42,8 +44,10 @@ const (
 	TypeAddonRelay     = "addon.relay"
 	TypeAddonPromote   = "addon.promote"
 	TypeAddonLease     = "addon.lease"
+	TypeAddonMirror    = "addon.mirror"
 
-	TypeAgentUpdate = "agent.update"
+	TypeAgentUpdate   = "agent.update"
+	TypeChargeControl = "charge.control"
 
 	TypeTaskSync  = "task.sync"
 	TypeTaskRun   = "task.run"
@@ -294,6 +298,7 @@ type DeployRequest struct {
 	Branch        string            `json:"branch"`
 	GitAuth       GitAuth           `json:"gitAuth,omitempty"`
 	BuildCmd      string            `json:"buildCmd"`
+	MigrateCmd    string            `json:"migrateCmd,omitempty"`
 	StartCmd      string            `json:"startCmd"`
 	StaticDir     string            `json:"staticDir,omitempty"`
 	HealthPath    string            `json:"healthPath"`
@@ -395,6 +400,9 @@ type AddonRelaySpec struct {
 	LocalPort    int    `json:"localPort"`
 	TargetServer string `json:"targetServer,omitempty"`
 	TargetPort   int    `json:"targetPort,omitempty"`
+	// DirectAddr optionally lets two phones on the same LAN connect directly
+	// before falling back to the control-plane relay tunnel.
+	DirectAddr string `json:"directAddr,omitempty"`
 }
 
 // AddonPromoteRequest promotes a standby to primary after the old primary has
@@ -542,6 +550,43 @@ type TaskEvent struct {
 	FinishedAt int64  `json:"finishedAt,omitempty"`
 	Output     string `json:"output,omitempty"`
 	Error      string `json:"error,omitempty"`
+}
+
+type AppBackupRequest struct {
+	ProjectID  string `json:"projectId"`
+	Slug       string `json:"slug"`
+	BackupID   string `json:"backupId"`
+	UploadPath string `json:"uploadPath"`
+}
+
+type AppRestoreRequest struct {
+	ProjectID    string `json:"projectId"`
+	Slug         string `json:"slug"`
+	BackupID     string `json:"backupId"`
+	DownloadPath string `json:"downloadPath"`
+	Checksum     string `json:"checksum,omitempty"`
+}
+
+type ChargeControlRequest struct {
+	Action string `json:"action"` // status | enable | disable
+}
+
+type ChargeControlResponse struct {
+	Supported bool   `json:"supported"`
+	Enabled   bool   `json:"enabled"`
+	Path      string `json:"path,omitempty"`
+	Message   string `json:"message,omitempty"`
+}
+
+type AddonMirrorRequest struct {
+	AddonID      string `json:"addonId"`
+	Slug         string `json:"slug"`
+	DataDir      string `json:"dataDir"`
+	TargetDir    string `json:"targetDir,omitempty"`
+	BackupID     string `json:"backupId"`
+	Mode         string `json:"mode"` // export | import
+	TransferPath string `json:"transferPath"`
+	Checksum     string `json:"checksum,omitempty"`
 }
 
 type Empty struct{}

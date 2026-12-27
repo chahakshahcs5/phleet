@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -60,9 +61,28 @@ func (s *Server) ensureAddonRelay(a model.Addon, serverID string) (int, error) {
 	return port, nil
 }
 
+func sameLAN24(ipA, ipB string) bool {
+	a := net.ParseIP(ipA).To4()
+	b := net.ParseIP(ipB).To4()
+	if a == nil || b == nil {
+		return false
+	}
+	return a.IsPrivate() && b.IsPrivate() && a[0] == b[0] && a[1] == b[1] && a[2] == b[2]
+}
+
 func (s *Server) sendRelay(a model.Addon, serverID string, port int) error {
 	if !s.hub.Online(serverID) {
 		return errors.New("the phone running this service is offline")
+	}
+	directAddr := ""
+	if src, err1 := s.st.GetServer(serverID); err1 == nil {
+		if dst, err2 := s.st.GetServer(a.PinnedServer); err2 == nil {
+			srcIP, _ := src.Caps["ip"].(string)
+			dstIP, _ := dst.Caps["ip"].(string)
+			if sameLAN24(srcIP, dstIP) && a.Port > 0 {
+				directAddr = fmt.Sprintf("%s:%d", dstIP, a.Port)
+			}
+		}
 	}
 	// A synchronous call guarantees the listener is bound before a standby
 	// provisioning plan starts pg_basebackup through it.
@@ -70,7 +90,7 @@ func (s *Server) sendRelay(a model.Addon, serverID string, port int) error {
 	defer cancel()
 	_, err := s.hub.Call(ctx, serverID, agentproto.TypeAddonRelay, agentproto.AddonRelaySpec{
 		AddonID: a.ID, Action: "start", LocalPort: port,
-		TargetServer: a.PinnedServer, TargetPort: a.Port,
+		TargetServer: a.PinnedServer, TargetPort: a.Port, DirectAddr: directAddr,
 	})
 	return err
 }

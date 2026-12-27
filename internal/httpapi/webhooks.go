@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"phleet/internal/model"
 	"phleet/internal/secrets"
@@ -144,7 +145,44 @@ func (s *Server) handleGithubWebhook(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 401, errors.New("invalid webhook signature"))
 		return
 	}
-	if event := strings.TrimSpace(r.Header.Get("X-GitHub-Event")); event != "" && event != "push" {
+	event := strings.TrimSpace(r.Header.Get("X-GitHub-Event"))
+	if event == "pull_request" {
+		_, _, _, previewsEnabled, _, _, _ := s.st.GetProjectExtra(p.ID)
+		if !previewsEnabled {
+			writeJSON(w, 202, map[string]any{"ok": true, "ignored": "previews disabled"})
+			return
+		}
+		var pr struct {
+			Action      string `json:"action"`
+			Number      int    `json:"number"`
+			PullRequest struct {
+				Head struct {
+					Ref string `json:"ref"`
+					SHA string `json:"sha"`
+				} `json:"head"`
+			} `json:"pull_request"`
+		}
+		if err := json.Unmarshal(body, &pr); err != nil || pr.Number <= 0 {
+			apiErr(w, 400, errors.New("invalid pull_request payload"))
+			return
+		}
+		switch pr.Action {
+		case "closed":
+			s.deletePreviewByPR(p, pr.Number)
+			writeJSON(w, 202, map[string]any{"ok": true, "preview": "deleted"})
+		case "opened", "synchronize", "reopened":
+			pv, err := s.upsertPreview(p, pr.Number, pr.PullRequest.Head.Ref, pr.PullRequest.Head.SHA, 72*time.Hour)
+			if err != nil {
+				apiErr(w, 409, err)
+				return
+			}
+			writeJSON(w, 202, map[string]any{"ok": true, "preview": pv})
+		default:
+			writeJSON(w, 202, map[string]any{"ok": true, "ignored": "pr action " + pr.Action})
+		}
+		return
+	}
+	if event != "" && event != "push" {
 		writeJSON(w, 202, map[string]any{"ok": true, "ignored": "not a push event"})
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/hashicorp/yamux"
 
@@ -20,8 +21,9 @@ import (
 // outbound yamux session to the control plane, which forwards it to the phone
 // that actually hosts the addon. No inbound port and no Cloudflare rule.
 type relayListener struct {
-	addonID   string
-	localPort int
+	addonID    string
+	localPort  int
+	directAddr string
 
 	mu   sync.Mutex
 	ln   net.Listener
@@ -74,7 +76,7 @@ func (a *Agent) startRelay(req agentproto.AddonRelaySpec) error {
 		a.relayMu.Unlock()
 		return fmt.Errorf("relay listen: %w", err)
 	}
-	l := &relayListener{addonID: req.AddonID, localPort: req.LocalPort, ln: ln, done: make(chan struct{})}
+	l := &relayListener{addonID: req.AddonID, localPort: req.LocalPort, directAddr: req.DirectAddr, ln: ln, done: make(chan struct{})}
 	a.relays[req.AddonID] = l
 	a.relayMu.Unlock()
 	if cur != nil {
@@ -141,6 +143,14 @@ func (a *Agent) acceptRelay(l *relayListener) {
 
 func (a *Agent) serveRelayConn(l *relayListener, conn net.Conn) {
 	defer conn.Close()
+	if l.directAddr != "" {
+		// Prefer direct LAN peer connection when available; fall back to the
+		// control-plane tunnel relay if unreachable.
+		if peer, err := net.DialTimeout("tcp", l.directAddr, 1500*time.Millisecond); err == nil {
+			tunnel.Bridge(conn, peer)
+			return
+		}
+	}
 	sess := a.tunnelSession()
 	if sess == nil {
 		return

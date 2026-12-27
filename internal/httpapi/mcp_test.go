@@ -37,12 +37,17 @@ func TestMCPAuthAndToolsList(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Result.Tools) != 6 {
-		t.Fatalf("admin tools = %d, want 6", len(resp.Result.Tools))
+	if len(resp.Result.Tools) != 13 {
+		t.Fatalf("admin tools = %d, want 13", len(resp.Result.Tools))
+	}
+
+	// Deployer sees read + deploy/lifecycle tools.
+	if d := mcpToolsForRole("deployer"); len(d) != 9 {
+		t.Fatalf("deployer tools = %d, want 9", len(d))
 	}
 
 	// Viewer role sees only read-only tools.
-	if v := mcpToolsForRole("viewer"); len(v) != 3 {
-		t.Fatalf("viewer tools = %d, want 3", len(v))
+	if v := mcpToolsForRole("viewer"); len(v) != 5 {
+		t.Fatalf("viewer tools = %d, want 5", len(v))
 	}
 }

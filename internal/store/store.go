@@ -365,6 +365,56 @@ CREATE TABLE IF NOT EXISTS project_secrets (
   updated_at  INTEGER NOT NULL,
   PRIMARY KEY (project_id, name)
 );
+
+CREATE TABLE IF NOT EXISTS app_backups (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  server_id   TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'running',
+  size        INTEGER NOT NULL DEFAULT 0,
+  checksum    TEXT NOT NULL DEFAULT '',
+  path        TEXT NOT NULL DEFAULT '',
+  error       TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL,
+  finished_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_app_backups_project ON app_backups(project_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS saved_queries (
+  id         TEXT PRIMARY KEY,
+  addon_id   TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  query      TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_saved_queries_addon ON saved_queries(addon_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL DEFAULT '',
+  username   TEXT NOT NULL DEFAULT '',
+  role       TEXT NOT NULL DEFAULT 'admin',
+  ip         TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS user_project_scopes (
+  user_id    TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, project_id)
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id         TEXT PRIMARY KEY,
+  endpoint   TEXT NOT NULL UNIQUE,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 `
 
 func Open(path string) (*Store, error) {
@@ -454,6 +504,16 @@ func Open(path string) (*Store, error) {
 		{"backups", "remote_at", "INTEGER NOT NULL DEFAULT 0"},
 		{"users", "totp_last_step", "INTEGER NOT NULL DEFAULT 0"},
 		{"users", "session_version", "INTEGER NOT NULL DEFAULT 1"},
+		{"projects", "migrate_cmd", "TEXT NOT NULL DEFAULT ''"},
+		{"projects", "rate_limit_rpm", "INTEGER NOT NULL DEFAULT 0"},
+		{"projects", "ip_allowlist", "TEXT NOT NULL DEFAULT ''"},
+		{"projects", "previews_enabled", "INTEGER NOT NULL DEFAULT 0"},
+		{"projects", "preview_pr", "INTEGER NOT NULL DEFAULT 0"},
+		{"projects", "expires_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"addons", "quota_mode", "TEXT NOT NULL DEFAULT 'advisory'"},
+		{"addons", "mirror_server_id", "TEXT NOT NULL DEFAULT ''"},
+		{"addons", "mirror_status", "TEXT NOT NULL DEFAULT ''"},
+		{"addons", "mirror_at", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, m := range migrations {
 		if err := ensureColumn(db, m.table, m.column, m.decl); err != nil {

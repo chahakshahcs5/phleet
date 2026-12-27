@@ -266,6 +266,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	go a.capsLoop(ctx)
 	go a.updateLoop(ctx)
 	go a.logRotateLoop(ctx)
+	go a.healthProbeLoop(ctx)
 	backoff := time.Second
 	attempt := 0
 	for {
@@ -556,7 +557,53 @@ func (a *Agent) dispatch(ctx context.Context, env agentproto.Envelope) {
 		}()
 	case agentproto.TypeAgentUpdate:
 		go func() {
-			err := a.checkForUpdate(ctx)
+			err := a.checkForUpdateWithAck(ctx, func() {
+				a.complete(env, map[string]any{"ok": true, "updating": true}, nil)
+			})
+			if err != nil {
+				a.complete(env, agentproto.Empty{}, err)
+				return
+			}
+			a.complete(env, map[string]any{"ok": true, "updating": false}, nil)
+		}()
+	case agentproto.TypeAppBackup:
+		var req agentproto.AppBackupRequest
+		if err := json.Unmarshal(env.Data, &req); err != nil {
+			a.fail(env, err)
+			return
+		}
+		go func() {
+			err := a.handleAppBackup(a.ctx, req)
+			a.complete(env, agentproto.Empty{}, err)
+		}()
+	case agentproto.TypeAppRestore:
+		var req agentproto.AppRestoreRequest
+		if err := json.Unmarshal(env.Data, &req); err != nil {
+			a.fail(env, err)
+			return
+		}
+		go func() {
+			err := a.handleAppRestore(a.ctx, req)
+			a.complete(env, agentproto.Empty{}, err)
+		}()
+	case agentproto.TypeChargeControl:
+		var req agentproto.ChargeControlRequest
+		if err := json.Unmarshal(env.Data, &req); err != nil {
+			a.fail(env, err)
+			return
+		}
+		go func() {
+			res, err := a.chargeControl(req)
+			a.complete(env, res, err)
+		}()
+	case agentproto.TypeAddonMirror:
+		var req agentproto.AddonMirrorRequest
+		if err := json.Unmarshal(env.Data, &req); err != nil {
+			a.fail(env, err)
+			return
+		}
+		go func() {
+			err := a.handleAddonMirror(a.ctx, req)
 			a.complete(env, agentproto.Empty{}, err)
 		}()
 	case agentproto.TypeTaskSync:

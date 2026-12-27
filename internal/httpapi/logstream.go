@@ -85,9 +85,10 @@ func (s *Server) handleProjectLogStream(w http.ResponseWriter, r *http.Request) 
 		_ = write(map[string]any{"type": "error", "error": err.Error()})
 		return
 	}
+	secretVals := s.projectSecretValues(p.ID)
 	if err := write(map[string]any{
 		"type": "initial", "slug": p.Slug, "path": res.Path, "size": res.Size,
-		"truncated": res.Truncated, "logs": string(res.Data),
+		"truncated": res.Truncated, "logs": maskSecrets(string(res.Data), secretVals),
 	}); err != nil {
 		return
 	}
@@ -121,7 +122,7 @@ func (s *Server) handleProjectLogStream(w http.ResponseWriter, r *http.Request) 
 				}
 			}
 			if len(res.Data) > 0 {
-				if err := write(map[string]any{"type": "chunk", "data": string(res.Data)}); err != nil {
+				if err := write(map[string]any{"type": "chunk", "data": maskSecrets(string(res.Data), secretVals)}); err != nil {
 					return
 				}
 			}

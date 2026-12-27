@@ -123,6 +123,10 @@ func (s *Server) proxyStorage(w http.ResponseWriter, r *http.Request) bool {
 	if addon.Service {
 		return s.proxyServiceAddon(w, r, addon)
 	}
+	if (r.Method == http.MethodPut || r.Method == http.MethodPost || r.Method == http.MethodPatch) && s.addonWriteBlocked(addon) {
+		writeS3Error(w, http.StatusInsufficientStorage, "QuotaExceeded", "storage addon exceeded its enforced quota")
+		return true
+	}
 	limit := s.storageLimit()
 	if r.ContentLength > limit {
 		writeS3Error(w, http.StatusRequestEntityTooLarge, "EntityTooLarge",
@@ -229,6 +233,9 @@ func (s *Server) proxyProject(w http.ResponseWriter, r *http.Request) bool {
 			s.log.Warn("project lookup", "host", host, "err", err)
 		}
 		return false
+	}
+	if !s.checkProjectEdgePolicy(w, r, project) {
+		return true
 	}
 	if project.BasicAuthUser != "" && project.BasicAuthHash != "" {
 		user, pass, ok := r.BasicAuth()

@@ -118,6 +118,8 @@ func (s *Server) alertLoop(ctx context.Context) {
 
 func (s *Server) evaluateAlerts() {
 	defer s.evaluateBatteryGuard()
+	defer s.evaluateThermalGuard()
+	defer s.evaluateUPSGuard()
 	rules := s.loadRules()
 	servers, err := s.st.ListServers()
 	if err != nil {
@@ -276,6 +278,7 @@ func (s *Server) notify(a model.Alert, event string) {
 	}
 	text := fmt.Sprintf("[%s] %s — %s", strings.ToUpper(event), a.Severity, a.Message)
 	s.sendAll(cfg, a, event, text)
+	go s.sendWebPushAlerts()
 }
 
 func hasNotifyChannel(cfg model.NotifyConfig) bool {

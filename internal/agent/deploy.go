@@ -221,6 +221,20 @@ func (a *Agent) handleDeploy(ctx context.Context, req agentproto.DeployRequest, 
 		}
 	}
 
+	if strings.TrimSpace(req.MigrateCmd) != "" {
+		logf("running migration: %s", req.MigrateCmd)
+		migCtx, migCancel := context.WithTimeout(ctx, 5*time.Minute)
+		migEnv := append(appEnvForDeploy(req), "PHLEET_DATA_DIR="+dataDir)
+		err := a.runCommand(migCtx, releaseDir, a.shPath, []string{"-c", req.MigrateCmd}, migEnv, func(line string) {
+			logf("migrate: %s", line)
+		})
+		migCancel()
+		if err != nil {
+			fail("migration failed: " + err.Error())
+			return
+		}
+	}
+
 	status("starting", "")
 	logf("starting process on public port %d", req.Port)
 

@@ -344,18 +344,66 @@ func (s *Server) routes() {
 	api.HandleFunc("POST /tasks/{id}/run", s.handleRunTask)
 	api.HandleFunc("GET /tasks/{id}/logs", s.handleTaskLogs)
 
+	// New PaaS, fleet, storage, session, RBAC, OIDC, Web Push & diagnostics routes
+	api.HandleFunc("GET /templates", s.handleListTemplates)
+	api.HandleFunc("POST /projects/parse-manifest", s.handleParseManifest)
+	api.HandleFunc("GET /projects/{id}/policy", s.handleGetProjectPolicy)
+	api.HandleFunc("PUT /projects/{id}/policy", s.handlePutProjectPolicy)
+	api.HandleFunc("GET /projects/{id}/backups", s.handleListProjectBackups)
+	api.HandleFunc("POST /projects/{id}/backups", s.handleCreateProjectBackup)
+	api.HandleFunc("POST /projects/{id}/backups/restore", s.handleRestoreProjectBackup)
+	api.HandleFunc("GET /projects/{id}/previews", s.handleListPreviews)
+	api.HandleFunc("POST /projects/{id}/previews", s.handleCreatePreview)
+	api.HandleFunc("DELETE /projects/{id}/previews/{pr}", s.handleDeletePreview)
+
+	api.HandleFunc("GET /thermal-guard", s.handleGetThermalGuard)
+	api.HandleFunc("PUT /thermal-guard", s.handlePutThermalGuard)
+	api.HandleFunc("GET /ups-guard", s.handleGetUPSGuard)
+	api.HandleFunc("PUT /ups-guard", s.handlePutUPSGuard)
+	api.HandleFunc("POST /servers/{id}/charge", s.handleChargeControl)
+	api.HandleFunc("GET /diagnostics/bundle", s.handleDiagnosticsBundle)
+
+	api.HandleFunc("PUT /addons/{id}/quota", s.handleSetAddonQuotaMode)
+	api.HandleFunc("POST /addons/{id}/mirror", s.handleMirrorAddon)
+	api.HandleFunc("GET /addons/{id}/schema", s.handleAddonSchema)
+	api.HandleFunc("GET /addons/{id}/tables/{table}/rows", s.handleAddonTableRows)
+	api.HandleFunc("GET /addons/{id}/queries", s.handleListSavedQueries)
+	api.HandleFunc("POST /addons/{id}/queries", s.handleCreateSavedQuery)
+	api.HandleFunc("DELETE /addons/{id}/queries/{queryId}", s.handleDeleteSavedQuery)
+
+	api.HandleFunc("GET /users/{id}/scopes", s.handleGetUserScopes)
+	api.HandleFunc("PUT /users/{id}/scopes", s.handlePutUserScopes)
+	api.HandleFunc("GET /sessions", s.handleListSessions)
+	api.HandleFunc("DELETE /sessions/{id}", s.handleRevokeSession)
+	api.HandleFunc("POST /sessions/revoke-all", s.handleRevokeAllSessions)
+	api.HandleFunc("GET /auth/oidc/config", s.handleGetOIDCConfig)
+	api.HandleFunc("PUT /auth/oidc/config", s.handlePutOIDCConfig)
+
+	api.HandleFunc("GET /push/vapid-key", s.handleGetVAPIDKey)
+	api.HandleFunc("POST /push/subscribe", s.handlePushSubscribe)
+	api.HandleFunc("DELETE /push/subscribe", s.handlePushUnsubscribe)
+
 	s.mux.Handle("POST /api/login", http.HandlerFunc(s.handleLogin))
 	s.mux.HandleFunc("GET /api/meta", s.handleMeta)
+	s.mux.HandleFunc("GET /api/auth/oidc/start", s.handleOIDCStart)
+	s.mux.HandleFunc("GET /api/auth/oidc/callback", s.handleOIDCCallback)
 
-	// These three endpoints are also called by the agent itself (source
-	// download, backup upload, restore download), so they must accept the
-	// agent token. Everything else under /api is panel-only.
+	// These endpoints are also called by the agent itself (source download,
+	// backup/mirror transfers), so they accept per-device agent tokens.
 	s.mux.Handle("GET /api/projects/{id}/source",
 		s.requirePanelOrAgent(http.HandlerFunc(s.handleDownloadSource)))
+	s.mux.Handle("PUT /api/projects/{id}/backups/{backupId}",
+		s.requirePanelOrAgent(http.HandlerFunc(s.handleProjectBackupUpload)))
+	s.mux.Handle("GET /api/projects/{id}/backups/{backupId}/download",
+		s.requirePanelOrAgent(http.HandlerFunc(s.handleProjectBackupDownload)))
 	s.mux.Handle("PUT /api/addons/{id}/backups/{backupId}",
 		s.requirePanelOrAgent(http.HandlerFunc(s.handleAddonBackupUpload)))
 	s.mux.Handle("GET /api/addons/{id}/backups/{backupId}/download",
 		s.requirePanelOrAgent(http.HandlerFunc(s.handleAddonBackupDownload)))
+	s.mux.Handle("PUT /api/addons/{id}/mirror/{mirrorId}",
+		s.requirePanelOrAgent(http.HandlerFunc(s.handleMirrorTransferUpload)))
+	s.mux.Handle("GET /api/addons/{id}/mirror/{mirrorId}",
+		s.requirePanelOrAgent(http.HandlerFunc(s.handleMirrorTransferDownload)))
 	s.mux.Handle("GET /api/agent/update",
 		s.requirePanelOrAgent(http.HandlerFunc(s.handleAgentUpdateManifest)))
 	s.mux.HandleFunc("GET /download/update.pub", s.handleUpdatePublicKey)
@@ -742,6 +790,9 @@ func (s *Server) panelRole(r *http.Request) string {
 	if err != nil {
 		return ""
 	}
+	if !s.isTrackedSessionValid(r) {
+		return ""
+	}
 	if s.validSession(c.Value) {
 		return "admin"
 	}
@@ -869,7 +920,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		s.loginSucceeded(r)
 		_ = s.st.AddEvent("auth", "login.success", u.ID, "user:"+u.Username+" ip:"+requestIP(r))
-		s.setSessionCookie(w, r, s.userSession(u.ID, u.SessionVersion, exp), exp)
+		s.issueSessionCookie(w, r, u.ID, u.Username, u.Role, s.userSession(u.ID, u.SessionVersion, exp), exp)
 		writeJSON(w, 200, map[string]any{"ok": true, "version": config.Version, "role": u.Role, "username": u.Username})
 		return
 	}
@@ -896,7 +947,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.loginSucceeded(r)
 	_ = s.st.AddEvent("auth", "login.success", "", "admin token ip:"+requestIP(r))
-	s.setSessionCookie(w, r, s.sign(exp), exp)
+	s.issueSessionCookie(w, r, "", "admin", "admin", s.sign(exp), exp)
 	writeJSON(w, 200, map[string]any{"ok": true, "version": config.Version, "role": "admin"})
 }
 
@@ -917,13 +968,16 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, value 
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	c := &http.Cookie{
-		Name: "phleet_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	if sidCookie, err := r.Cookie("phleet_sid"); err == nil && sidCookie.Value != "" {
+		_ = s.st.RevokeSession(sidCookie.Value)
 	}
-	if isHTTPS(r) {
-		c.Secure = true
-	}
-	http.SetCookie(w, c)
+	secure := isHTTPS(r)
+	http.SetCookie(w, &http.Cookie{
+		Name: "phleet_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure,
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name: "phleet_sid", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure,
+	})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 

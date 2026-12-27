@@ -23,3 +23,36 @@ self.addEventListener('fetch', (event) => {
     }),
   )
 })
+
+// VAPID Web Push wake-up handler: fetches active alert count from the panel
+// so sensitive alert details never travel through third-party push relays.
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    fetch('/api/alerts/count', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : { count: 0 }))
+      .then((data) => {
+        const count = Number(data && data.count ? data.count : 0)
+        const body = count > 0 ? `${count} active fleet alert(s). Open phleet to review.` : 'Fleet status updated.'
+        return self.registration.showNotification('phleet alert', {
+          body,
+          icon: '/icon.svg',
+          tag: 'phleet-alert',
+          data: { url: '/alerts' },
+        })
+      })
+      .catch(() =>
+        self.registration.showNotification('phleet alert', {
+          body: 'Open phleet to inspect a fleet alert.',
+          icon: '/icon.svg',
+          tag: 'phleet-alert',
+          data: { url: '/alerts' },
+        }),
+      ),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const target = (event.notification.data && event.notification.data.url) || '/'
+  event.waitUntil(self.clients.openWindow(target))
+})
