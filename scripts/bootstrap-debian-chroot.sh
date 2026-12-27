@@ -94,7 +94,7 @@ if [ ! -e "$ROOT/usr/sbin/policy-rc.d" ]; then
 fi
 
 say "checking the Debian userland"
-for tool in git curl proot python3; do
+for tool in git curl proot python3 file jq; do
   if ! chroot "$ROOT" /bin/sh -c "command -v $tool" >/dev/null 2>&1; then
     say "installing $tool inside Debian"
     chroot "$ROOT" /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y $tool ca-certificates" \

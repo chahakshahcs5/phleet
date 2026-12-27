@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -27,7 +28,17 @@ import (
 	"time"
 )
 
-const DefaultRuridSocket = "/run/phleet/rurid.sock"
+const (
+	DefaultRuridSocket = "/run/phleet/rurid.sock"
+	ociConfigFileName  = ".phleet-oci.json"
+)
+
+type ociRuntimeConfig struct {
+	Env        map[string]string `json:"env,omitempty"`
+	Entrypoint []string          `json:"entrypoint,omitempty"`
+	Cmd        []string          `json:"cmd,omitempty"`
+	WorkingDir string            `json:"workingDir,omitempty"`
+}
 
 var (
 	ociImageRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,200}$`)
@@ -253,6 +264,15 @@ func RunRurid(args []string) error {
 		}
 		_ = os.MkdirAll(filepath.Join(rootfs, filepath.FromSlash(strings.TrimPrefix(req.Mount, "/"))), 0o755)
 		rewriteNginxPort80(rootfs, req.Port, req.ContainerPort)
+		if ociCfg, err := fetchOCIConfig(r.Context(), req.Image, req.Arch); err == nil {
+			if b, merr := json.MarshalIndent(ociCfg, "", "  "); merr == nil {
+				_ = os.WriteFile(filepath.Join(rootfs, ociConfigFileName), b, 0o644)
+			}
+			log.Info("rurid saved oci config", "image", req.Image, "entrypoint", ociCfg.Entrypoint, "cmd", ociCfg.Cmd, "workdir", ociCfg.WorkingDir)
+		} else {
+			log.Warn("rurid oci config fetch failed", "image", req.Image, "err", err)
+			_, _ = fmt.Fprintf(w, "warning: could not fetch OCI config for %s: %s\n", req.Image, err.Error())
+		}
 		_, _ = io.WriteString(w, "\nPHLEET_RURID_EXIT=0\n")
 		if flusher != nil {
 			flusher.Flush()
@@ -290,19 +310,14 @@ func RunRurid(args []string) error {
 		_ = os.MkdirAll(filepath.Join(rootfs, filepath.FromSlash(strings.TrimPrefix(req.Mount, "/"))), 0o755)
 		rewriteNginxPort80(rootfs, req.Port, req.ContainerPort)
 
-		ruriArgs := []string{"-m", dataDir, req.Mount}
-		keys := make([]string, 0, len(req.Env))
-		for k := range req.Env {
-			if envKeyRe.MatchString(k) {
-				keys = append(keys, k)
+		var ociCfg *ociRuntimeConfig
+		if b, err := os.ReadFile(filepath.Join(rootfs, ociConfigFileName)); err == nil {
+			var parsed ociRuntimeConfig
+			if json.Unmarshal(b, &parsed) == nil {
+				ociCfg = &parsed
 			}
 		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			ruriArgs = append(ruriArgs, "-e", k, req.Env[k])
-		}
-		ruriArgs = append(ruriArgs, rootfs)
-		ruriArgs = append(ruriArgs, req.Cmd...)
+		ruriArgs := buildRuriArgs(dataDir, req.Mount, rootfs, ociCfg, req.Env, req.Cmd)
 
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		flusher, _ := w.(http.Flusher)
@@ -462,3 +477,274 @@ type multiEnvFlag []string
 
 func (m *multiEnvFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiEnvFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+// splitOCIImageRef splits an image reference into registry host, repository
+// path, and tag/digest ref using Docker Hub defaults.
+func splitOCIImageRef(image string) (registry, repo, ref string) {
+	ref = "latest"
+	name := image
+	if idx := strings.IndexByte(image, '@'); idx >= 0 {
+		name = image[:idx]
+		ref = image[idx+1:]
+	} else {
+		lastSlash := strings.LastIndexByte(image, '/')
+		lastColon := strings.LastIndexByte(image, ':')
+		if lastColon > lastSlash {
+			name = image[:lastColon]
+			ref = image[lastColon+1:]
+		}
+	}
+	registry = "registry-1.docker.io"
+	repo = name
+	if first, rest, ok := strings.Cut(name, "/"); ok {
+		if strings.ContainsAny(first, ".:") || first == "localhost" {
+			registry = first
+			repo = rest
+			if registry == "docker.io" || registry == "index.docker.io" {
+				registry = "registry-1.docker.io"
+			}
+		}
+	}
+	if registry == "registry-1.docker.io" && !strings.ContainsRune(repo, '/') {
+		repo = "library/" + repo
+	}
+	return registry, repo, ref
+}
+
+func parseWWWAuth(hdr string) (realm, service, scope string) {
+	hdr = strings.TrimSpace(hdr)
+	if len(hdr) < 7 || !strings.EqualFold(hdr[:7], "Bearer ") {
+		return "", "", ""
+	}
+	rest := hdr[7:]
+	re := regexp.MustCompile(`([a-zA-Z]+)="([^"]*)"`)
+	for _, m := range re.FindAllStringSubmatch(rest, -1) {
+		switch strings.ToLower(m[1]) {
+		case "realm":
+			realm = m[2]
+		case "service":
+			service = m[2]
+		case "scope":
+			scope = m[2]
+		}
+	}
+	return realm, service, scope
+}
+
+func ociGet(ctx context.Context, cl *http.Client, target, accept, token string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return cl.Do(req)
+}
+
+func fetchOCIToken(ctx context.Context, cl *http.Client, authHdr string) (string, error) {
+	realm, service, scope := parseWWWAuth(authHdr)
+	if realm == "" {
+		return "", fmt.Errorf("unsupported WWW-Authenticate header: %q", authHdr)
+	}
+	u, err := url.Parse(realm)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	if service != "" {
+		q.Set("service", service)
+	}
+	if scope != "" {
+		q.Set("scope", scope)
+	}
+	u.RawQuery = q.Encode()
+	resp, err := ociGet(ctx, cl, u.String(), "application/json", "")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("token endpoint returned HTTP %d", resp.StatusCode)
+	}
+	var tr struct {
+		Token       string `json:"token"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tr); err != nil {
+		return "", err
+	}
+	if tr.Token != "" {
+		return tr.Token, nil
+	}
+	return tr.AccessToken, nil
+}
+
+func ociGetWithAuth(ctx context.Context, cl *http.Client, target, accept string, token *string) ([]byte, error) {
+	resp, err := ociGet(ctx, cl, target, accept, *token)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		authHdr := resp.Header.Get("WWW-Authenticate")
+		_ = resp.Body.Close()
+		tok, terr := fetchOCIToken(ctx, cl, authHdr)
+		if terr != nil {
+			return nil, terr
+		}
+		*token = tok
+		resp, err = ociGet(ctx, cl, target, accept, *token)
+		if err != nil {
+			return nil, err
+		}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("HTTP %d from %s: %s", resp.StatusCode, target, strings.TrimSpace(string(body)))
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+}
+
+// fetchOCIConfig retrieves the OCI image Entrypoint, Cmd, WorkingDir, and Env
+// for image+arch straight from the registry so ruri receives exact argv arrays.
+func fetchOCIConfig(ctx context.Context, image, arch string) (*ociRuntimeConfig, error) {
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	registry, repo, ref := splitOCIImageRef(image)
+	cl := &http.Client{Timeout: 25 * time.Second}
+	accept := strings.Join([]string{
+		"application/vnd.oci.image.index.v1+json",
+		"application/vnd.docker.distribution.manifest.list.v2+json",
+		"application/vnd.oci.image.manifest.v1+json",
+		"application/vnd.docker.distribution.manifest.v2+json",
+	}, ", ")
+	token := ""
+	manifestURL := fmt.Sprintf("https://%s/v2/%s/manifests/%s", registry, repo, ref)
+	body, err := ociGetWithAuth(cctx, cl, manifestURL, accept, &token)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Manifests []struct {
+			Digest   string `json:"digest"`
+			Platform struct {
+				OS           string `json:"os"`
+				Architecture string `json:"architecture"`
+			} `json:"platform"`
+		} `json:"manifests"`
+		Config struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, err
+	}
+	configDigest := doc.Config.Digest
+	if configDigest == "" && len(doc.Manifests) > 0 {
+		var chosen string
+		for _, m := range doc.Manifests {
+			if m.Platform.OS == "linux" && m.Platform.Architecture == arch {
+				chosen = m.Digest
+				break
+			}
+		}
+		if chosen == "" {
+			return nil, fmt.Errorf("no linux/%s manifest found for %s", arch, image)
+		}
+		subURL := fmt.Sprintf("https://%s/v2/%s/manifests/%s", registry, repo, chosen)
+		subBody, err := ociGetWithAuth(cctx, cl, subURL, accept, &token)
+		if err != nil {
+			return nil, err
+		}
+		var sub struct {
+			Config struct {
+				Digest string `json:"digest"`
+			} `json:"config"`
+		}
+		if err := json.Unmarshal(subBody, &sub); err != nil {
+			return nil, err
+		}
+		configDigest = sub.Config.Digest
+	}
+	if configDigest == "" {
+		return nil, fmt.Errorf("missing config digest for %s", image)
+	}
+	blobURL := fmt.Sprintf("https://%s/v2/%s/blobs/%s", registry, repo, configDigest)
+	cfgBody, err := ociGetWithAuth(cctx, cl, blobURL, "application/json", &token)
+	if err != nil {
+		return nil, err
+	}
+	var imgCfg struct {
+		Config struct {
+			Env        []string `json:"Env"`
+			Entrypoint []string `json:"Entrypoint"`
+			Cmd        []string `json:"Cmd"`
+			WorkingDir string   `json:"WorkingDir"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(cfgBody, &imgCfg); err != nil {
+		return nil, err
+	}
+	out := &ociRuntimeConfig{
+		Entrypoint: imgCfg.Config.Entrypoint,
+		Cmd:        imgCfg.Config.Cmd,
+		WorkingDir: imgCfg.Config.WorkingDir,
+	}
+	if len(imgCfg.Config.Env) > 0 {
+		out.Env = make(map[string]string, len(imgCfg.Config.Env))
+		for _, kv := range imgCfg.Config.Env {
+			if k, v, ok := strings.Cut(kv, "="); ok && envKeyRe.MatchString(k) {
+				out.Env[k] = v
+			}
+		}
+	}
+	return out, nil
+}
+
+// buildRuriArgs assembles the exact ruri command line merging OCI image
+// defaults with phleet-supplied env overrides and command arguments.
+func buildRuriArgs(dataDir, mount, rootfs string, oci *ociRuntimeConfig, reqEnv map[string]string, reqCmd []string) []string {
+	wd := "/"
+	if oci != nil && oci.WorkingDir != "" && oci.WorkingDir[0] == '/' && !strings.Contains(oci.WorkingDir, "..") {
+		wd = oci.WorkingDir
+	}
+	args := []string{"-w", "-W", wd, "-m", dataDir, mount}
+
+	mergedEnv := map[string]string{}
+	if oci != nil {
+		for k, v := range oci.Env {
+			if envKeyRe.MatchString(k) {
+				mergedEnv[k] = v
+			}
+		}
+	}
+	for k, v := range reqEnv {
+		if envKeyRe.MatchString(k) {
+			mergedEnv[k] = v
+		}
+	}
+	if _, ok := mergedEnv["PATH"]; !ok {
+		mergedEnv["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	}
+	keys := make([]string, 0, len(mergedEnv))
+	for k := range mergedEnv {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		args = append(args, "-e", k, mergedEnv[k])
+	}
+
+	args = append(args, rootfs)
+	if len(reqCmd) > 0 {
+		args = append(args, reqCmd...)
+	} else if oci != nil {
+		args = append(args, oci.Entrypoint...)
+		args = append(args, oci.Cmd...)
+	}
+	return args
+}

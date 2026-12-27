@@ -69,13 +69,21 @@ func ContainerRuntimeInstallScript() string {
 	return `set -eu
 BIN="${PHLEET_STATE_DIR:-$HOME/.phleet}/bin"
 mkdir -p "$BIN"
-if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && command -v rurima >/dev/null 2>&1; then
+if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && command -v rurima >/dev/null 2>&1 && command -v file >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
   exit 0
 fi
 if command -v udocker >/dev/null 2>&1 || command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then
   exit 0
 fi
 if [ "$(id -u)" = "0" ]; then
+  if command -v apt-get >/dev/null 2>&1 && { ! command -v file >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; }; then
+    echo "installing rurima dependencies (file, jq)..."
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y file jq curl tar || true
+  fi
+  if command -v ruri >/dev/null 2>&1 && command -v rurima >/dev/null 2>&1; then
+    exit 0
+  fi
   case "$(uname -m)" in
     aarch64|arm64)
       RURI_URL='https://github.com/RuriOSS/ruri/releases/download/v3.9.5/aarch64.tar'
@@ -107,7 +115,8 @@ fi
 if command -v pkg >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   dpkg --force-confdef --force-confold --configure -a >/dev/null 2>&1 || true
-  apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y proot python curl tar || pkg install -y proot python curl tar
+  apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y proot python curl tar \
+    || { apt-get update -qq || true; apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y proot python curl tar || pkg install -y proot python curl tar; }
   # Termux ships a patched udocker package (optional fallback to tarball below).
   apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y udocker || true
   if command -v udocker >/dev/null 2>&1; then
