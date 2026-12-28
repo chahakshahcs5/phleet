@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -83,6 +86,94 @@ func init() {
 			Run: func(p Params) string {
 				return fmt.Sprintf("FATHOM_SERVER_ADDR=127.0.0.1:%d FATHOM_DATABASE_DRIVER=sqlite3 FATHOM_DATABASE_NAME=%s FATHOM_SECRET=%s exec fathom server",
 					port(p), shq(p.DataDir+"/fathom.db"), shq(p.Password))
+			},
+		},
+		Spec{
+			ID:          "medama",
+			Name:        "Medama",
+			Summary:     "Privacy-focused, cookie-free website analytics in a tiny single binary with SQLite storage.",
+			Category:    "analytics",
+			Website:     "https://medama.io",
+			Source:      "https://github.com/medama-io/medama",
+			Icon:        "chart",
+			Version:     "v0.6.3",
+			Binaries:    []string{"medama"},
+			MinRAMMB:    32,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "MEDAMA_URL",
+			Artifact: Artifact{
+				Mode:    InstallZip,
+				Name:    "medama",
+				Arm64:   "https://github.com/medama-io/medama/releases/download/v0.6.3/medama-v0.6.3-linux-arm64.zip",
+				Amd64:   "https://github.com/medama-io/medama/releases/download/v0.6.3/medama-v0.6.3-linux-amd64.zip",
+				Pattern: "medama",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/data")) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec medama start -port %d -appdb %s -analyticsdb %s",
+					port(p), shq(p.DataDir+"/data/me_meta.db"), shq(p.DataDir+"/data/me_analytics.db"))
+			},
+		},
+		Spec{
+			ID:          "tianji",
+			Name:        "Tianji",
+			Summary:     "All-in-one website analytics, uptime monitor and status reporter (container runtime required; defaults to SQLite).",
+			Category:    "analytics",
+			Website:     "https://tianji.msgbyte.com",
+			Source:      "https://github.com/msgbyte/tianji",
+			Icon:        "chart",
+			Version:     "2.2.7",
+			Runtime:     "container",
+			MinRAMMB:    192,
+			DefaultPort: 12345,
+			StopTimeout: 30,
+			EnvKey:      "TIANJI_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "tianji",
+			},
+			Container: &ContainerSpec{
+				Image:         "moonrailgun/tianji:2.2.7",
+				ContainerPort: 12345,
+				DataMount:     "/app/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"JWT_SECRET": p.Password,
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "shynet",
+			Name:        "Shynet",
+			Summary:     "Privacy-friendly, cookie-free web analytics that works even without JavaScript (SQLite mode; container runtime required).",
+			Category:    "analytics",
+			Website:     "https://github.com/milesmcc/shynet",
+			Source:      "https://github.com/milesmcc/shynet",
+			Icon:        "chart",
+			Version:     "v0.13.1",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 8080,
+			StopTimeout: 25,
+			EnvKey:      "SHYNET_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "shynet",
+			},
+			Container: &ContainerSpec{
+				Image:         "milesmcc/shynet:v0.13.1",
+				ContainerPort: 8080,
+				DataMount:     "/var/local/shynet/db",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"SQLITE":               "True",
+						"DJANGO_SECRET_KEY":    p.Password,
+						"ALLOWED_HOSTS":        "127.0.0.1,localhost",
+						"CSRF_TRUSTED_ORIGINS": "http://127.0.0.1:" + strconv.Itoa(port(p)),
+					}
+				},
 			},
 		},
 	)

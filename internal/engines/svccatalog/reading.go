@@ -232,5 +232,64 @@ func init() {
 				},
 			},
 		},
+		Spec{
+			ID:          "komga",
+			Name:        "Komga",
+			Summary:     "Comics, manga, magazines and eBooks media server with web reader and OPDS support (container runtime required).",
+			Category:    "reading",
+			Website:     "https://komga.org",
+			Source:      "https://github.com/gotson/komga",
+			Icon:        "bookmark",
+			Version:     "1.30.3",
+			Runtime:     "container",
+			MinRAMMB:    256,
+			DefaultPort: 25600,
+			StopTimeout: 30,
+			EnvKey:      "KOMGA_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "komga",
+			},
+			Container: &ContainerSpec{
+				Image:         "gotson/komga:1.30.3",
+				ContainerPort: 25600,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"SERVER_PORT": strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "wallabag",
+			Name:        "Wallabag",
+			Summary:     "Self-hosted read-it-later app that saves and cleans web articles for offline reading (Pocket alternative; container runtime required).",
+			Category:    "reading",
+			Website:     "https://wallabag.org",
+			Source:      "https://github.com/wallabag/wallabag",
+			Icon:        "bookmark",
+			Version:     "2.6.19",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 80,
+			StopTimeout: 25,
+			EnvKey:      "WALLABAG_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "wallabag",
+			},
+			Container: &ContainerSpec{
+				Image:         "wallabag/wallabag:2.6.19",
+				ContainerPort: 80,
+				DataMount:     "/var/www/wallabag/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"SYMFONY__ENV__DOMAIN_NAME": "http://127.0.0.1:" + strconv.Itoa(port(p)),
+						"SYMFONY__ENV__SECRET":      p.Password,
+					}
+				},
+			},
+		},
 	)
 }

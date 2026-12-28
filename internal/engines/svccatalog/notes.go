@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -76,6 +79,178 @@ func init() {
 			Run: func(p Params) string {
 				return fmt.Sprintf("exec silverbullet --hostname 127.0.0.1 --port %d %s",
 					port(p), shq(p.DataDir+"/space"))
+			},
+		},
+		Spec{
+			ID:          "flatnotes",
+			Name:        "flatnotes",
+			Summary:     "Database-free Markdown note-taking app storing notes as plain files with instant search (container runtime required).",
+			Category:    "notes",
+			Website:     "https://github.com/dullage/flatnotes",
+			Source:      "https://github.com/dullage/flatnotes",
+			Icon:        "notebook",
+			Version:     "v5.5.5",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "FLATNOTES_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "flatnotes",
+			},
+			Container: &ContainerSpec{
+				Image:         "dullage/flatnotes:v5.5.5",
+				ContainerPort: 8080,
+				DataMount:     "/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"FLATNOTES_AUTH_TYPE":  "password",
+						"FLATNOTES_USERNAME":   p.User,
+						"FLATNOTES_PASSWORD":   p.Password,
+						"FLATNOTES_SECRET_KEY": p.Password,
+						"FLATNOTES_PORT":       strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "trilium",
+			Name:        "TriliumNext Notes",
+			Summary:     "Hierarchical personal knowledge base with rich notes, diagrams, scripting and sync on SQLite (container runtime required).",
+			Category:    "notes",
+			Website:     "https://github.com/TriliumNext/Trilium",
+			Source:      "https://github.com/TriliumNext/Trilium",
+			Icon:        "notebook",
+			Version:     "v0.109.0",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 8080,
+			StopTimeout: 25,
+			EnvKey:      "TRILIUM_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "trilium",
+			},
+			Container: &ContainerSpec{
+				Image:         "triliumnext/trilium:v0.109.0",
+				ContainerPort: 8080,
+				DataMount:     "/home/node/trilium-data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"TRILIUM_DATA_DIR":     "/home/node/trilium-data",
+						"TRILIUM_NETWORK_HOST": "127.0.0.1",
+						"TRILIUM_NETWORK_PORT": strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "siyuan",
+			Name:        "SiYuan",
+			Summary:     "Privacy-first personal knowledge management system with block-level editing and bi-directional links (container runtime required).",
+			Category:    "notes",
+			Website:     "https://b3log.org/siyuan/en/",
+			Source:      "https://github.com/siyuan-note/siyuan",
+			Icon:        "notebook",
+			Version:     "v3.9.1",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 6806,
+			StopTimeout: 25,
+			EnvKey:      "SIYUAN_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "siyuan",
+			},
+			Container: &ContainerSpec{
+				Image:         "b3log/siyuan:v3.9.1",
+				ContainerPort: 6806,
+				DataMount:     "/siyuan/workspace",
+				Cmd:           []string{"serve", "--workspace=/siyuan/workspace"},
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"SIYUAN_ACCESS_AUTH_CODE": p.Password,
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "hedgedoc",
+			Name:        "HedgeDoc",
+			Summary:     "Real-time collaborative Markdown notes and presentations with SQLite (HackMD alternative; container runtime required).",
+			Category:    "notes",
+			Website:     "https://hedgedoc.org",
+			Source:      "https://github.com/hedgedoc/hedgedoc",
+			Icon:        "notebook",
+			Version:     "1.12.3",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 3000,
+			StopTimeout: 25,
+			EnvKey:      "HEDGEDOC_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "hedgedoc",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/hedgedoc:1.12.3",
+				ContainerPort: 3000,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"CMD_HOST": "127.0.0.1",
+						"CMD_PORT": strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "otterwiki",
+			Name:        "OtterWiki",
+			Summary:     "Minimalist collaborative wiki powered by Python, Markdown and Git with zero external database (container runtime required).",
+			Category:    "notes",
+			Website:     "https://otterwiki.com",
+			Source:      "https://github.com/redimp/otterwiki",
+			Icon:        "notebook",
+			Version:     "2.28.2",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "OTTERWIKI_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "otterwiki",
+			},
+			Container: &ContainerSpec{
+				Image:         "redimp/otterwiki:2.28.2",
+				ContainerPort: 80,
+				DataMount:     "/app-data",
+			},
+		},
+		Spec{
+			ID:          "gollum",
+			Name:        "Gollum",
+			Summary:     "Git-powered wiki supporting Markdown, AsciiDoc, Org-mode and reStructuredText (container runtime required).",
+			Category:    "notes",
+			Website:     "https://github.com/gollum/gollum",
+			Source:      "https://github.com/gollum/gollum",
+			Icon:        "notebook",
+			Version:     "6.1.1",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 4567,
+			StopTimeout: 20,
+			EnvKey:      "GOLLUM_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "gollum",
+			},
+			Container: &ContainerSpec{
+				Image:         "gollumwiki/gollum:6.1.1",
+				ContainerPort: 4567,
+				DataMount:     "/wiki",
 			},
 		},
 	)

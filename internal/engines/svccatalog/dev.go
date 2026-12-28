@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -467,6 +470,310 @@ func init() {
 				Image:         "stalwartlabs/stalwart:v1.3.2-alpine",
 				ContainerPort: 8080,
 				DataMount:     "/opt/stalwart-mail",
+			},
+		},
+		Spec{
+			ID:          "code-server",
+			Name:        "code-server",
+			Summary:     "Run full VS Code in your browser on any device (container runtime required).",
+			Category:    "dev",
+			Website:     "https://coder.com",
+			Source:      "https://github.com/coder/code-server",
+			Icon:        "code",
+			Version:     "4.151.0",
+			Runtime:     "container",
+			MinRAMMB:    256,
+			DefaultPort: 8443,
+			StopTimeout: 30,
+			EnvKey:      "CODE_SERVER_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "code-server",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/code-server:4.151.0",
+				ContainerPort: 8443,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"PASSWORD":          p.Password,
+						"DEFAULT_WORKSPACE": "/config/workspace",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "swagger-ui",
+			Name:        "Swagger UI",
+			Summary:     "Interactive OpenAPI / Swagger API documentation viewer and tester (container runtime required).",
+			Category:    "dev",
+			Website:     "https://swagger.io/tools/swagger-ui/",
+			Source:      "https://github.com/swagger-api/swagger-ui",
+			Icon:        "code",
+			Version:     "v5.36.0",
+			Runtime:     "container",
+			NoBackup:    true,
+			MinRAMMB:    32,
+			DefaultPort: 8080,
+			StopTimeout: 15,
+			EnvKey:      "SWAGGER_UI_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "swagger-ui",
+			},
+			Container: &ContainerSpec{
+				Image:         "swaggerapi/swagger-ui:v5.36.0",
+				ContainerPort: 8080,
+				DataMount:     "/tmp/swagger",
+			},
+		},
+		Spec{
+			ID:          "cloudbeaver",
+			Name:        "CloudBeaver",
+			Summary:     "Web-based database IDE supporting PostgreSQL, MariaDB, SQLite and DuckDB (container runtime required).",
+			Category:    "dev",
+			Website:     "https://dbeaver.io",
+			Source:      "https://github.com/dbeaver/cloudbeaver",
+			Icon:        "code",
+			Version:     "26.3.1",
+			Runtime:     "container",
+			MinRAMMB:    384,
+			DefaultPort: 8978,
+			StopTimeout: 30,
+			EnvKey:      "CLOUDBEAVER_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "cloudbeaver",
+			},
+			Container: &ContainerSpec{
+				Image:         "dbeaver/cloudbeaver:26.3.1",
+				ContainerPort: 8978,
+				DataMount:     "/opt/cloudbeaver/workspace",
+			},
+		},
+		Spec{
+			ID:          "redisinsight",
+			Name:        "RedisInsight",
+			Summary:     "Official visual GUI to browse keys, inspect streams and profile Redis instances (container runtime required).",
+			Category:    "dev",
+			Website:     "https://redis.io/insight/",
+			Source:      "https://github.com/RedisInsight/RedisInsight",
+			Icon:        "code",
+			Version:     "3.12.0",
+			Runtime:     "container",
+			MinRAMMB:    192,
+			DefaultPort: 5540,
+			StopTimeout: 25,
+			EnvKey:      "REDISINSIGHT_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "redisinsight",
+			},
+			Container: &ContainerSpec{
+				Image:         "redis/redisinsight:3.12.0",
+				ContainerPort: 5540,
+				DataMount:     "/data",
+			},
+		},
+		Spec{
+			ID:          "pgadmin4",
+			Name:        "pgAdmin 4",
+			Summary:     "Feature-rich web administration and query tool for PostgreSQL (container runtime required).",
+			Category:    "dev",
+			Website:     "https://www.pgadmin.org",
+			Source:      "https://github.com/pgadmin-org/pgadmin4",
+			Icon:        "code",
+			Version:     "9.20.0",
+			Runtime:     "container",
+			MinRAMMB:    256,
+			DefaultPort: 80,
+			StopTimeout: 30,
+			EnvKey:      "PGADMIN_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "pgadmin4",
+			},
+			Container: &ContainerSpec{
+				Image:         "dpage/pgadmin4:9.20.0",
+				ContainerPort: 80,
+				DataMount:     "/var/lib/pgadmin",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"PGADMIN_DEFAULT_EMAIL":    "admin@phleet.local",
+						"PGADMIN_DEFAULT_PASSWORD": p.Password,
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "qdrant",
+			Name:        "Qdrant",
+			Summary:     "High-performance Rust vector database for AI embeddings with a built-in web dashboard (container runtime required).",
+			Category:    "dev",
+			Website:     "https://qdrant.tech",
+			Source:      "https://github.com/qdrant/qdrant",
+			Icon:        "code",
+			Version:     "v1.21.0",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 6333,
+			StopTimeout: 25,
+			HealthPath:  "/healthz",
+			EnvKey:      "QDRANT_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "qdrant",
+			},
+			Container: &ContainerSpec{
+				Image:         "qdrant/qdrant:v1.21.0",
+				ContainerPort: 6333,
+				DataMount:     "/qdrant/storage",
+			},
+		},
+		Spec{
+			ID:          "chroma",
+			Name:        "Chroma",
+			Summary:     "Open-source AI embedding and vector database with a simple HTTP API (container runtime required).",
+			Category:    "dev",
+			Website:     "https://www.trychroma.com",
+			Source:      "https://github.com/chroma-core/chroma",
+			Icon:        "code",
+			Version:     "1.0.20",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 8000,
+			StopTimeout: 25,
+			EnvKey:      "CHROMA_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "chroma",
+			},
+			Container: &ContainerSpec{
+				Image:         "chromadb/chroma:1.0.20",
+				ContainerPort: 8000,
+				DataMount:     "/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"IS_PERSISTENT": "TRUE",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "ollama",
+			Name:        "Ollama",
+			Summary:     "Run open-weight local LLMs with a clean OpenAI-compatible HTTP API (container runtime required; model storage heavy).",
+			Category:    "dev",
+			Website:     "https://ollama.com",
+			Source:      "https://github.com/ollama/ollama",
+			Icon:        "code",
+			Version:     "0.40.26",
+			Runtime:     "container",
+			MinRAMMB:    1024,
+			DefaultPort: 11434,
+			StopTimeout: 30,
+			EnvKey:      "OLLAMA_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "ollama",
+			},
+			Container: &ContainerSpec{
+				Image:         "ollama/ollama:0.40.26",
+				ContainerPort: 11434,
+				DataMount:     "/root/.ollama",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"OLLAMA_HOST": "127.0.0.1:" + strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "verdaccio",
+			Name:        "Verdaccio",
+			Summary:     "Lightweight private npm proxy cache and JavaScript package registry (container runtime required).",
+			Category:    "dev",
+			Website:     "https://verdaccio.org",
+			Source:      "https://github.com/verdaccio/verdaccio",
+			Icon:        "code",
+			Version:     "6.11.6",
+			Runtime:     "container",
+			MinRAMMB:    96,
+			DefaultPort: 4873,
+			StopTimeout: 25,
+			EnvKey:      "VERDACCIO_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "verdaccio",
+			},
+			Container: &ContainerSpec{
+				Image:         "verdaccio/verdaccio:6.11.6",
+				ContainerPort: 4873,
+				DataMount:     "/verdaccio/storage",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"VERDACCIO_PORT": strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "pypiserver",
+			Name:        "pypiserver",
+			Summary:     "Minimalist private PyPI server for hosting Python wheels and packages (container runtime required).",
+			Category:    "dev",
+			Website:     "https://github.com/pypiserver/pypiserver",
+			Source:      "https://github.com/pypiserver/pypiserver",
+			Icon:        "code",
+			Version:     "v2.4.3",
+			Runtime:     "container",
+			MinRAMMB:    48,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "PYPISERVER_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "pypiserver",
+			},
+			Container: &ContainerSpec{
+				Image:         "pypiserver/pypiserver:v2.4.3",
+				ContainerPort: 8080,
+				DataMount:     "/data/packages",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"PYPISERVER_PORT": strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "maildev",
+			Name:        "MailDev",
+			Summary:     "SMTP testing server and clean web inbox for inspecting development emails (container runtime required).",
+			Category:    "dev",
+			Website:     "https://maildev.github.io/maildev/",
+			Source:      "https://github.com/maildev/maildev",
+			Icon:        "code",
+			Version:     "3.0.1",
+			Runtime:     "container",
+			NoBackup:    true,
+			MinRAMMB:    64,
+			DefaultPort: 1080,
+			StopTimeout: 20,
+			EnvKey:      "MAILDEV_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "maildev",
+			},
+			Container: &ContainerSpec{
+				Image:         "maildev/maildev:3.0.1",
+				ContainerPort: 1080,
+				DataMount:     "/tmp/maildev",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"MAILDEV_WEB_PORT": strconv.Itoa(port(p)),
+					}
+				},
 			},
 		},
 	)

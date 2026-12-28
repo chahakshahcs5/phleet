@@ -413,7 +413,170 @@ func init() {
 			Init: xrayInit,
 			Run:  xrayRun,
 		},
+		Spec{
+			ID:          "ddns-go",
+			Name:        "ddns-go",
+			Summary:     "Automatic Dynamic DNS updater with a simple web UI supporting Cloudflare, Porkbun, DuckDNS and 20+ providers.",
+			Category:    "networking",
+			Website:     "https://github.com/jeessy2/ddns-go",
+			Source:      "https://github.com/jeessy2/ddns-go",
+			Icon:        "shield",
+			Version:     "v6.18.5",
+			Binaries:    []string{"ddns-go"},
+			MinRAMMB:    16,
+			DefaultPort: 9876,
+			StopTimeout: 15,
+			EnvKey:      "DDNS_GO_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "ddns-go",
+				Arm64:   "https://github.com/jeessy2/ddns-go/releases/download/v6.18.5/ddns-go_6.18.5_linux_arm64.tar.gz",
+				Amd64:   "https://github.com/jeessy2/ddns-go/releases/download/v6.18.5/ddns-go_6.18.5_linux_x86_64.tar.gz",
+				Pattern: "ddns-go",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir)) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec ddns-go -l 127.0.0.1:%d -c %s",
+					port(p), shq(p.DataDir+"/ddns_go_config.yaml"))
+			},
+		},
+		Spec{
+			ID:          "ddns-updater",
+			Name:        "DDNS Updater",
+			Summary:     "Tiny universal dynamic DNS record updater with a built-in status web UI and health endpoint.",
+			Category:    "networking",
+			Website:     "https://github.com/qdm12/ddns-updater",
+			Source:      "https://github.com/qdm12/ddns-updater",
+			Icon:        "shield",
+			Version:     "v2.10.0",
+			Binaries:    []string{"ddns-updater"},
+			MinRAMMB:    16,
+			DefaultPort: 8000,
+			StopTimeout: 15,
+			EnvKey:      "DDNS_UPDATER_URL",
+			Artifact: Artifact{
+				Mode:  InstallRaw,
+				Name:  "ddns-updater",
+				Arm64: "https://github.com/qdm12/ddns-updater/releases/download/v2.10.0/ddns-updater_2.10.0_linux_arm64",
+				Amd64: "https://github.com/qdm12/ddns-updater/releases/download/v2.10.0/ddns-updater_2.10.0_linux_amd64",
+			},
+			Init: ddnsUpdaterInit,
+			Run: func(p Params) string {
+				return fmt.Sprintf("LISTENING_ADDRESS=127.0.0.1:%d DATADIR=%s CONFIG_FILEPATH=%s exec ddns-updater",
+					port(p), shq(p.DataDir+"/data"), shq(p.DataDir+"/data/config.json"))
+			},
+		},
+		Spec{
+			ID:          "chisel",
+			Name:        "Chisel",
+			Summary:     "Fast TCP/UDP reverse tunnel over HTTP/WebSocket secured by SSH with basic auth.",
+			Category:    "networking",
+			Website:     "https://github.com/jpillora/chisel",
+			Source:      "https://github.com/jpillora/chisel",
+			Icon:        "shield",
+			Version:     "v1.13.1",
+			Binaries:    []string{"chisel"},
+			NoBackup:    true,
+			MinRAMMB:    16,
+			DefaultPort: 8080,
+			StopTimeout: 15,
+			EnvKey:      "CHISEL_URL",
+			Artifact: Artifact{
+				Mode:  InstallGz,
+				Name:  "chisel",
+				Arm64: "https://github.com/jpillora/chisel/releases/download/v1.13.1/chisel_1.13.1_linux_arm64.gz",
+				Amd64: "https://github.com/jpillora/chisel/releases/download/v1.13.1/chisel_1.13.1_linux_amd64.gz",
+			},
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec chisel server --host 127.0.0.1 --port %d --auth %s --reverse",
+					port(p), shq(p.User+":"+p.Password))
+			},
+		},
+		Spec{
+			ID:          "frps",
+			Name:        "frp Server (frps)",
+			Summary:     "Fast reverse proxy server for exposing local services over TCP/UDP/HTTP/WS with a built-in web dashboard.",
+			Category:    "networking",
+			Website:     "https://gofrp.org",
+			Source:      "https://github.com/fatedier/frp",
+			Icon:        "shield",
+			Version:     "v0.72.1",
+			Binaries:    []string{"frps"},
+			MinRAMMB:    16,
+			DefaultPort: 7500,
+			StopTimeout: 15,
+			EnvKey:      "FRPS_DASHBOARD_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "frps",
+				Arm64:   "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_0.72.1_linux_arm64.tar.gz",
+				Amd64:   "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_0.72.1_linux_amd64.tar.gz",
+				Pattern: "frps",
+			},
+			Init: frpsInit,
+			Run:  frpsRun,
+		},
+		Spec{
+			ID:          "sish",
+			Name:        "sish",
+			Summary:     "Open-source serveo/ngrok alternative for HTTP, WebSocket and TCP tunnels over SSH with a web admin console.",
+			Category:    "networking",
+			Website:     "https://ssi.sh",
+			Source:      "https://github.com/antoniomika/sish",
+			Icon:        "shield",
+			Version:     "v4.2.1",
+			Binaries:    []string{"sish"},
+			MinRAMMB:    24,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "SISH_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "sish",
+				Arm64:   "https://github.com/antoniomika/sish/releases/download/v4.2.1/sish-4.2.1.linux-arm64.tar.gz",
+				Amd64:   "https://github.com/antoniomika/sish/releases/download/v4.2.1/sish-4.2.1.linux-amd64.tar.gz",
+				Pattern: "sish",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/keys")) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec sish --ssh-address=127.0.0.1:2222 --http-address=127.0.0.1:%d --domain=localhost --admin-console --admin-console-token=%s --private-keys-directory=%s",
+					port(p), shq(p.Password), shq(p.DataDir+"/keys"))
+			},
+		},
 	)
+}
+
+func frpsInit(p Params) string {
+	cfg := p.DataDir + "/frps.toml"
+	return fmt.Sprintf(`mkdir -p %[1]s
+if [ ! -f %[2]s ]; then
+  cat > %[2]s <<EOF
+bindAddr = "127.0.0.1"
+bindPort = 7000
+auth.method = "token"
+auth.token = %[3]q
+webServer.addr = "127.0.0.1"
+webServer.port = %[4]d
+webServer.user = %[5]q
+webServer.password = %[3]q
+EOF
+fi
+`, shq(p.DataDir), shq(cfg), p.Password, port(p), p.User)
+}
+
+func frpsRun(p Params) string {
+	cfg := p.DataDir + "/frps.toml"
+	return fmt.Sprintf("sed -i 's|^webServer.port = .*|webServer.port = %d|' %s 2>/dev/null || true; exec frps -c %s",
+		port(p), shq(cfg), shq(cfg))
+}
+
+func ddnsUpdaterInit(p Params) string {
+	cfg := p.DataDir + "/data/config.json"
+	return fmt.Sprintf(`mkdir -p %[1]s
+if [ ! -f %[2]s ]; then
+  printf '{"settings":[]}\n' > %[2]s
+fi
+`, shq(p.DataDir+"/data"), shq(cfg))
 }
 
 func caddyInit(p Params) string {

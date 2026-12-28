@@ -354,7 +354,295 @@ func init() {
 				},
 			},
 		},
+		Spec{
+			ID:          "gokapi",
+			Name:        "Gokapi",
+			Summary:     "Self-hosted expiring file sharing server with download limits and API (Firefox Send alternative).",
+			Category:    "files",
+			Website:     "https://gokapi.readthedocs.io",
+			Source:      "https://github.com/Forceu/Gokapi",
+			Icon:        "share",
+			Version:     "v2.2.4",
+			Binaries:    []string{"gokapi"},
+			MinRAMMB:    32,
+			DefaultPort: 53842,
+			StopTimeout: 20,
+			EnvKey:      "GOKAPI_URL",
+			Artifact: Artifact{
+				Mode:    InstallZip,
+				Name:    "gokapi",
+				Arm64:   "https://github.com/Forceu/Gokapi/releases/download/v2.2.4/gokapi-2.2.4_linux-arm64.zip",
+				Amd64:   "https://github.com/Forceu/Gokapi/releases/download/v2.2.4/gokapi-2.2.4_linux-amd64.zip",
+				Pattern: "gokapi*",
+			},
+			Init: func(p Params) string {
+				return fmt.Sprintf("mkdir -p %s %s\n", shq(p.DataDir+"/data"), shq(p.DataDir+"/config"))
+			},
+			Run: func(p Params) string {
+				return fmt.Sprintf("GOKAPI_PORT=%d GOKAPI_DATA_DIR=%s GOKAPI_CONFIG_DIR=%s exec gokapi",
+					port(p), shq(p.DataDir+"/data"), shq(p.DataDir+"/config"))
+			},
+		},
+		Spec{
+			ID:          "rest-server",
+			Name:        "Restic REST Server",
+			Summary:     "High-performance REST backend for encrypted Restic backups (binds loopback; add htpasswd before exposing publicly).",
+			Category:    "files",
+			Website:     "https://github.com/restic/rest-server",
+			Source:      "https://github.com/restic/rest-server",
+			Icon:        "folder",
+			Version:     "v0.15.0",
+			Binaries:    []string{"rest-server"},
+			MinRAMMB:    16,
+			DefaultPort: 8000,
+			StopTimeout: 20,
+			EnvKey:      "RESTIC_REST_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "rest-server",
+				Arm64:   "https://github.com/restic/rest-server/releases/download/v0.15.0/rest-server_0.15.0_linux_arm64.tar.gz",
+				Amd64:   "https://github.com/restic/rest-server/releases/download/v0.15.0/rest-server_0.15.0_linux_amd64.tar.gz",
+				Pattern: "rest-server",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/repos")) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec rest-server --listen 127.0.0.1:%d --path %s --no-auth",
+					port(p), shq(p.DataDir+"/repos"))
+			},
+		},
+		Spec{
+			ID:          "versitygw",
+			Name:        "VersityGW",
+			Summary:     "Fast, lightweight S3-compatible object storage gateway backed by local POSIX directories (MinIO alternative).",
+			Category:    "files",
+			Website:     "https://github.com/versity/versitygw",
+			Source:      "https://github.com/versity/versitygw",
+			Icon:        "folder",
+			Version:     "v1.12.0",
+			Binaries:    []string{"versitygw"},
+			MinRAMMB:    32,
+			DefaultPort: 7070,
+			StopTimeout: 20,
+			EnvKey:      "VERSITYGW_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "versitygw",
+				Arm64:   "https://github.com/versity/versitygw/releases/download/v1.12.0/versitygw_v1.12.0_Linux_arm64.tar.gz",
+				Amd64:   "https://github.com/versity/versitygw/releases/download/v1.12.0/versitygw_v1.12.0_Linux_x86_64.tar.gz",
+				Pattern: "versitygw",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/data")) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec versitygw --access %s --secret %s --port 127.0.0.1:%d posix %s",
+					shq(p.User), shq(p.Password), port(p), shq(p.DataDir+"/data"))
+			},
+		},
+		Spec{
+			ID:          "webdav",
+			Name:        "WebDAV Server",
+			Summary:     "Tiny, fast Go WebDAV server with YAML config for mounting files on phones, macOS, Windows and Linux.",
+			Category:    "files",
+			Website:     "https://github.com/hacdias/webdav",
+			Source:      "https://github.com/hacdias/webdav",
+			Icon:        "folder",
+			Version:     "v6.0.2",
+			Binaries:    []string{"webdav"},
+			MinRAMMB:    16,
+			DefaultPort: 6065,
+			StopTimeout: 15,
+			EnvKey:      "WEBDAV_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "webdav",
+				Arm64:   "https://github.com/hacdias/webdav/releases/download/v6.0.2/linux-arm64-webdav.tar.gz",
+				Amd64:   "https://github.com/hacdias/webdav/releases/download/v6.0.2/linux-amd64-webdav.tar.gz",
+				Pattern: "webdav",
+			},
+			Init: webdavInit,
+			Run:  webdavRun,
+		},
+		Spec{
+			ID:          "tusd",
+			Name:        "tusd",
+			Summary:     "Official reference server for resumable file uploads using the tus HTTP protocol.",
+			Category:    "files",
+			Website:     "https://tus.io",
+			Source:      "https://github.com/tus/tusd",
+			Icon:        "folder",
+			Version:     "v2.10.4",
+			Binaries:    []string{"tusd"},
+			MinRAMMB:    24,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "TUSD_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "tusd",
+				Arm64:   "https://github.com/tus/tusd/releases/download/v2.10.4/tusd_linux_arm64.tar.gz",
+				Amd64:   "https://github.com/tus/tusd/releases/download/v2.10.4/tusd_linux_amd64.tar.gz",
+				Pattern: "tusd",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/uploads")) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec tusd -host 127.0.0.1 -port %d -upload-dir %s",
+					port(p), shq(p.DataDir+"/uploads"))
+			},
+		},
+		Spec{
+			ID:          "copyparty",
+			Name:        "copyparty",
+			Summary:     "Swiss-army portable file server with resumable uploads, WebDAV, deduplication and media thumbnails (container runtime required).",
+			Category:    "files",
+			Website:     "https://github.com/9001/copyparty",
+			Source:      "https://github.com/9001/copyparty",
+			Icon:        "folder",
+			Version:     "1.20.29",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 3923,
+			StopTimeout: 20,
+			EnvKey:      "COPYPARTY_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "copyparty",
+			},
+			Container: &ContainerSpec{
+				Image:         "copyparty/ac:1.20.29",
+				ContainerPort: 3923,
+				DataMount:     "/w",
+			},
+		},
+		Spec{
+			ID:          "transmission",
+			Name:        "Transmission",
+			Summary:     "Fast, lightweight BitTorrent client with a clean built-in web interface (container runtime required).",
+			Category:    "files",
+			Website:     "https://transmissionbt.com",
+			Source:      "https://github.com/transmission/transmission",
+			Icon:        "folder",
+			Version:     "4.1.5",
+			Runtime:     "container",
+			MinRAMMB:    48,
+			DefaultPort: 9091,
+			StopTimeout: 25,
+			EnvKey:      "TRANSMISSION_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "transmission",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/transmission:4.1.5",
+				ContainerPort: 9091,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"USER": p.User,
+						"PASS": p.Password,
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "qbittorrent",
+			Name:        "qBittorrent",
+			Summary:     "Feature-rich BitTorrent client with web UI, RSS downloader and sequential downloads (container runtime required).",
+			Category:    "files",
+			Website:     "https://www.qbittorrent.org",
+			Source:      "https://github.com/qbittorrent/qBittorrent",
+			Icon:        "folder",
+			Version:     "5.3.2",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 8080,
+			StopTimeout: 25,
+			EnvKey:      "QBITTORRENT_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "qbittorrent",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/qbittorrent:5.3.2",
+				ContainerPort: 8080,
+				DataMount:     "/config",
+			},
+		},
+		Spec{
+			ID:          "nzbget",
+			Name:        "NZBGet",
+			Summary:     "Efficient, low-memory Usenet downloader written in C++ with a web UI (container runtime required).",
+			Category:    "files",
+			Website:     "https://nzbget.com",
+			Source:      "https://github.com/nzbgetcom/nzbget",
+			Icon:        "folder",
+			Version:     "26.3.20261225",
+			Runtime:     "container",
+			MinRAMMB:    48,
+			DefaultPort: 6789,
+			StopTimeout: 20,
+			EnvKey:      "NZBGET_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "nzbget",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/nzbget:26.3.20261225",
+				ContainerPort: 6789,
+				DataMount:     "/config",
+			},
+		},
+		Spec{
+			ID:          "filegator",
+			Name:        "FileGator",
+			Summary:     "Modern multi-user web file manager with zip, previews and permissions (container runtime required).",
+			Category:    "files",
+			Website:     "https://filegator.io",
+			Source:      "https://github.com/filegator/filegator",
+			Icon:        "folder",
+			Version:     "v8.2.0",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "FILEGATOR_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "filegator",
+			},
+			Container: &ContainerSpec{
+				Image:         "filegator/filegator:v8.2.0",
+				ContainerPort: 8080,
+				DataMount:     "/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"FILEGATOR_ADMIN_PASSWORD": p.Password,
+					}
+				},
+			},
+		},
 	)
+}
+
+func webdavInit(p Params) string {
+	cfg := p.DataDir + "/config.yml"
+	return fmt.Sprintf(`mkdir -p %[1]s
+if [ ! -f %[2]s ]; then
+  cat > %[2]s <<EOF
+address: 127.0.0.1
+port: %[3]d
+directory: %[1]s
+users:
+  - username: %[4]q
+    password: %[5]q
+    modify: true
+EOF
+fi
+`, shq(p.DataDir+"/data"), shq(cfg), port(p), p.User, p.Password)
+}
+
+func webdavRun(p Params) string {
+	cfg := p.DataDir + "/config.yml"
+	return fmt.Sprintf("sed -i 's|^port: [0-9]*|port: %d|' %s 2>/dev/null || true; exec webdav --config %s",
+		port(p), shq(cfg), shq(cfg))
 }
 
 func cloudreveInit(p Params) string {

@@ -259,8 +259,14 @@ func TestServiceCatalogue(t *testing.T) {
 func TestExtendedCatalogAndRuntimes(t *testing.T) {
 	p := Params{DataDir: "/home/u/phleet/data/svc", Port: 4200, User: "admin", Password: "secret"}
 
-	// Native binary services (social + files .tar.xz).
-	for _, id := range []string{"gotosocial", "sftpgo"} {
+	// Native binary services (social + files .tar.xz + added utilities/security/automation/networking/files).
+	for _, id := range []string{
+		"gotosocial", "sftpgo",
+		"olivetin", "webhookd", "pocket-id", "tinyauth",
+		"rest-server", "versitygw", "ddns-go", "ddns-updater", "chisel",
+		"homebox", "writefreely", "authelia", "frps", "webdav", "tusd", "watchyourlan",
+		"pushbits", "sish", "gosmee", "matterbridge",
+	} {
 		e, ok := Get(id)
 		if !ok {
 			t.Fatalf("binary service %q missing", id)
@@ -273,6 +279,18 @@ func TestExtendedCatalogAndRuntimes(t *testing.T) {
 			t.Fatalf("%s must bind loopback on allocated port:\n%s", id, combined)
 		}
 	}
+	if gokapi, ok := Get("gokapi"); !ok || !gokapi.Service || !strings.Contains(gokapi.Run(p), "GOKAPI_PORT=4200") {
+		t.Fatalf("gokapi service invalid: %+v", gokapi)
+	}
+	if medama, ok := Get("medama"); !ok || !medama.Service || !strings.Contains(medama.Run(p), "-port 4200") {
+		t.Fatalf("medama service invalid: %+v", medama)
+	}
+	if chisel, _ := Get("chisel"); !chisel.NoBackup || chisel.Backup != nil || !strings.Contains(chisel.Install(p), "gzip -dc archive > 'chisel'") {
+		t.Fatalf("chisel should be stateless gz binary: %+v", chisel)
+	}
+	if twof, _ := Get("2fauth"); !strings.Contains(twof.Run(p), "APP_KEY=base64:") {
+		t.Fatalf("2fauth must set base64 Laravel APP_KEY:\n%s", twof.Run(p))
+	}
 	sftpgo, _ := Get("sftpgo")
 	if got := sftpgo.Install(p); !strings.Contains(got, "tar -xJf archive") {
 		t.Fatalf("sftpgo must use tar -xJf for .tar.xz:\n%s", got)
@@ -281,10 +299,11 @@ func TestExtendedCatalogAndRuntimes(t *testing.T) {
 	// Static/WASM services require zero phone binaries/RAM and extract into www/.
 	zipStatic := map[string]bool{
 		"bentopdf": true, "pdfjs": true, "keeweb": true, "online3dviewer": true,
-		"cyberchef": true, "ittools": true,
+		"cyberchef": true, "ittools": true, "homer": true,
 	}
 	for _, id := range []string{
-		"bentopdf", "pdfjs", "keeweb", "online3dviewer", "cyberchef", "ittools",
+		"bentopdf", "pdfjs", "keeweb", "online3dviewer", "cyberchef", "ittools", "homer",
+		"element-web", "cinny",
 		"minipaint", "piskel", "pixelorama", "wickeditor", "svgomg", "jsfxr", "texgen", "sqliteviewer",
 		"diagon", "cubicbezier", "contrastratio", "fettepalette", "svgurlencoder",
 		"glslcanvas", "fieldplay", "cityroads", "revealjs", "markdownit",
@@ -327,6 +346,22 @@ func TestExtendedCatalogAndRuntimes(t *testing.T) {
 		"convertx", "pingvinshare", "dumbdrop", "owncast",
 		"kavita", "calibreweb", "freshrss", "linkding",
 		"actualbudget", "donetick", "stalwart",
+		"homepage", "uptime-kuma", "gatus", "changedetection", "2fauth",
+		"flatnotes", "apprise-api", "wallos", "metube", "chhoto-url", "searxng",
+		"radicale", "mealie", "conduit", "node-red", "heimdall", "dashy",
+		"trilium", "siyuan", "hedgedoc", "copyparty", "lychee", "komga", "fava", "privatebin",
+		"pdfding", "lldap", "healthchecks", "kener", "flame", "grocy", "kanboard",
+		"nocodb", "grist", "dumbassets", "tianji", "wallabag", "wastebin", "whoogle", "kutt",
+		"bark-server", "homarr", "mafl", "thelounge", "otterwiki", "gollum",
+		"smokeping", "speedtest-tracker", "glances", "cronicle", "pinchflat", "swingmusic",
+		"gotenberg", "pwpush", "shynet", "baikal", "fenrus", "tautulli",
+		"transmission", "qbittorrent", "beets", "overseerr", "libretranslate",
+		"docuseal", "code-server", "swagger-ui", "cloudbeaver", "redisinsight", "pgadmin4",
+		"sun-panel", "cerbos", "lms", "sonarr", "lidarr", "jackett",
+		"nzbget", "filegator", "yacy",
+		"grafana", "loki", "jaeger", "zipkin",
+		"qdrant", "chroma", "ollama", "verdaccio", "pypiserver", "maildev",
+		"esphome", "homeassistant", "snappymail", "jellyfin", "stash",
 	} {
 		e, ok := Get(id)
 		if !ok {

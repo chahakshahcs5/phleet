@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -107,6 +110,261 @@ func init() {
 			Run: func(p Params) string {
 				return fmt.Sprintf("exec remark42 server --address 127.0.0.1 --port %d --url http://127.0.0.1:%d --secret %s --store.bolt.path %s --site default",
 					port(p), port(p), shq(p.Password), shq(p.DataDir+"/db"))
+			},
+		},
+		Spec{
+			ID:          "chhoto-url",
+			Name:        "Chhoto URL",
+			Summary:     "Tiny, fast self-hosted URL shortener with analytics and SQLite storage (Bitly alternative; container runtime required).",
+			Category:    "utilities",
+			Website:     "https://github.com/SinTan1729/chhoto-url",
+			Source:      "https://github.com/SinTan1729/chhoto-url",
+			Icon:        "clipboard",
+			Version:     "7.11.17-alpine",
+			Runtime:     "container",
+			MinRAMMB:    24,
+			DefaultPort: 4567,
+			StopTimeout: 15,
+			EnvKey:      "CHHOTO_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "chhoto-url",
+			},
+			Container: &ContainerSpec{
+				Image:         "sintan1729/chhoto-url:7.11.17-alpine",
+				ContainerPort: 4567,
+				DataMount:     "/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"CHHOTO_PASSWORD":            p.Password,
+						"CHHOTO_DB_URL":              "/data/urls.sqlite",
+						"CHHOTO_SQLITE_USE_WAL_MODE": "True",
+						"CHHOTO_SITE_URL":            "http://127.0.0.1:" + strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "searxng",
+			Name:        "SearXNG",
+			Summary:     "Privacy-respecting metasearch engine aggregating 70+ search services without tracking (container runtime required).",
+			Category:    "utilities",
+			Website:     "https://docs.searxng.org",
+			Source:      "https://github.com/searxng/searxng",
+			Icon:        "clipboard",
+			Version:     "2026.12.26-34c191342",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 8080,
+			StopTimeout: 25,
+			EnvKey:      "SEARXNG_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "searxng",
+			},
+			Container: &ContainerSpec{
+				Image:         "searxng/searxng:2026.12.26-34c191342",
+				ContainerPort: 8080,
+				DataMount:     "/etc/searxng",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"SEARXNG_SECRET":   p.Password,
+						"SEARXNG_BASE_URL": "http://127.0.0.1:" + strconv.Itoa(port(p)) + "/",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "privatebin",
+			Name:        "PrivateBin",
+			Summary:     "Zero-knowledge encrypted pastebin where the server never sees your plaintext (container runtime required).",
+			Category:    "utilities",
+			Website:     "https://privatebin.info",
+			Source:      "https://github.com/PrivateBin/PrivateBin",
+			Icon:        "clipboard",
+			Version:     "2.1.1",
+			Runtime:     "container",
+			MinRAMMB:    48,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "PRIVATEBIN_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "privatebin",
+			},
+			Container: &ContainerSpec{
+				Image:         "privatebin/nginx-fpm-alpine:2.1.1",
+				ContainerPort: 8080,
+				DataMount:     "/srv/data",
+			},
+		},
+		Spec{
+			ID:          "wastebin",
+			Name:        "wastebin",
+			Summary:     "Fast, minimalist Rust pastebin with syntax highlighting, burn-after-read and SQLite (container runtime required).",
+			Category:    "utilities",
+			Website:     "https://github.com/matze/wastebin",
+			Source:      "https://github.com/matze/wastebin",
+			Icon:        "clipboard",
+			Version:     "3.9.0",
+			Runtime:     "container",
+			MinRAMMB:    16,
+			DefaultPort: 8088,
+			StopTimeout: 15,
+			EnvKey:      "WASTEBIN_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "wastebin",
+			},
+			Container: &ContainerSpec{
+				Image:         "quxfoo/wastebin:3.9.0",
+				ContainerPort: 8088,
+				DataMount:     "/data",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"WASTEBIN_DATABASE_PATH": "/data/state.db",
+						"WASTEBIN_ADDRESS_PORT":  "127.0.0.1:" + strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "whoogle",
+			Name:        "Whoogle Search",
+			Summary:     "Self-hosted, ad-free and tracker-free Google search proxy with a clean interface (container runtime required).",
+			Category:    "utilities",
+			Website:     "https://github.com/benbusby/whoogle-search",
+			Source:      "https://github.com/benbusby/whoogle-search",
+			Icon:        "clipboard",
+			Version:     "1.2.4",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 5000,
+			StopTimeout: 20,
+			EnvKey:      "WHOOGLE_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "whoogle",
+			},
+			Container: &ContainerSpec{
+				Image:         "benbusby/whoogle-search:1.2.4",
+				ContainerPort: 5000,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"EXPOSE_PORT": strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "kutt",
+			Name:        "Kutt",
+			Summary:     "Modern self-hosted URL shortener with link stats, custom domains and SQLite support (container runtime required).",
+			Category:    "utilities",
+			Website:     "https://kutt.it",
+			Source:      "https://github.com/thedevs-network/kutt",
+			Icon:        "clipboard",
+			Version:     "v3.2.7",
+			Runtime:     "container",
+			MinRAMMB:    96,
+			DefaultPort: 3000,
+			StopTimeout: 25,
+			EnvKey:      "KUTT_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "kutt",
+			},
+			Container: &ContainerSpec{
+				Image:         "kutt/kutt:v3.2.7",
+				ContainerPort: 3000,
+				DataMount:     "/var/lib/kutt",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"PORT":        strconv.Itoa(port(p)),
+						"JWT_SECRET":  p.Password,
+						"DB_CLIENT":   "sqlite3",
+						"DB_FILENAME": "/var/lib/kutt/data.sqlite",
+						"SITE_NAME":   "phleet links",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "libretranslate",
+			Name:        "LibreTranslate",
+			Summary:     "Self-hosted offline machine translation web UI and REST API powered by Argos Translate (container runtime required).",
+			Category:    "utilities",
+			Website:     "https://libretranslate.com",
+			Source:      "https://github.com/LibreTranslate/LibreTranslate",
+			Icon:        "clipboard",
+			Version:     "v1.11.0",
+			Runtime:     "container",
+			MinRAMMB:    512,
+			DefaultPort: 5000,
+			StopTimeout: 30,
+			EnvKey:      "LIBRETRANSLATE_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "libretranslate",
+			},
+			Container: &ContainerSpec{
+				Image:         "libretranslate/libretranslate:v1.11.0",
+				ContainerPort: 5000,
+				DataMount:     "/home/libretranslate/.local",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"LT_PORT": strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "yacy",
+			Name:        "YaCy",
+			Summary:     "Decentralized peer-to-peer web search engine and personal web crawler (container runtime required).",
+			Category:    "utilities",
+			Website:     "https://yacy.net",
+			Source:      "https://github.com/yacy/yacy_search_server",
+			Icon:        "clipboard",
+			Version:     "1.93",
+			Runtime:     "container",
+			MinRAMMB:    384,
+			DefaultPort: 8090,
+			StopTimeout: 30,
+			EnvKey:      "YACY_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "yacy",
+			},
+			Container: &ContainerSpec{
+				Image:         "yacy/yacy_search_server:1.93",
+				ContainerPort: 8090,
+				DataMount:     "/opt/yacy_search_server/DATA",
+			},
+		},
+		Spec{
+			ID:          "snappymail",
+			Name:        "SnappyMail",
+			Summary:     "Fast, lightweight, modern webmail client supporting IMAP and SMTP accounts (container runtime required).",
+			Category:    "utilities",
+			Website:     "https://snappymail.eu",
+			Source:      "https://github.com/the-djmaze/snappymail",
+			Icon:        "clipboard",
+			Version:     "v3.3.3.1",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 8888,
+			StopTimeout: 20,
+			EnvKey:      "SNAPPYMAIL_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "snappymail",
+			},
+			Container: &ContainerSpec{
+				Image:         "djmaze/snappymail:v3.3.3.1",
+				ContainerPort: 8888,
+				DataMount:     "/var/lib/snappymail",
 			},
 		},
 	)

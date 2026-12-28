@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -56,7 +59,110 @@ func init() {
 			},
 			Run: listmonkRun,
 		},
+		Spec{
+			ID:          "apprise-api",
+			Name:        "Apprise API",
+			Summary:     "Single HTTP API to send notifications to 90+ services including Discord, Telegram, Slack and ntfy (container runtime required).",
+			Category:    "notifications",
+			Website:     "https://github.com/caronc/apprise-api",
+			Source:      "https://github.com/caronc/apprise-api",
+			Icon:        "bell",
+			Version:     "2.4.0",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 8000,
+			StopTimeout: 20,
+			EnvKey:      "APPRISE_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "apprise-api",
+			},
+			Container: &ContainerSpec{
+				Image:         "caronc/apprise:2.4.0",
+				ContainerPort: 8000,
+				DataMount:     "/config",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"APPRISE_STATEFUL_MODE": "simple",
+						"APPRISE_WORKER_COUNT":  "1",
+						"PORT":                  strconv.Itoa(port(p)),
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "pushbits",
+			Name:        "PushBits",
+			Summary:     "Lightweight push notification relay compatible with the Gotify API, forwarding alerts into Matrix rooms.",
+			Category:    "notifications",
+			Website:     "https://github.com/pushbits/server",
+			Source:      "https://github.com/pushbits/server",
+			Icon:        "bell",
+			Version:     "v0.10.7",
+			Binaries:    []string{"pushbits"},
+			MinRAMMB:    24,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "PUSHBITS_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "pushbits",
+				Arm64:   "https://github.com/pushbits/pushbits/releases/download/v0.10.7/server_0.10.7_linux_arm64.tar.gz",
+				Amd64:   "https://github.com/pushbits/pushbits/releases/download/v0.10.7/server_0.10.7_linux_amd64.tar.gz",
+				Pattern: "server*",
+			},
+			Init: pushbitsInit,
+			Run:  pushbitsRun,
+		},
+		Spec{
+			ID:          "bark-server",
+			Name:        "Bark Server",
+			Summary:     "Lightweight self-hosted push notification backend for the iOS Bark app (container runtime required).",
+			Category:    "notifications",
+			Website:     "https://github.com/Finb/bark-server",
+			Source:      "https://github.com/Finb/bark-server",
+			Icon:        "bell",
+			Version:     "v2.4.1",
+			Runtime:     "container",
+			MinRAMMB:    24,
+			DefaultPort: 8080,
+			StopTimeout: 15,
+			HealthPath:  "/ping",
+			EnvKey:      "BARK_SERVER_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "bark-server",
+			},
+			Container: &ContainerSpec{
+				Image:         "finab/bark-server:v2.4.1",
+				ContainerPort: 8080,
+				DataMount:     "/data",
+				Cmd:           []string{"-addr", "0.0.0.0:8080", "-data", "/data"},
+			},
+		},
 	)
+}
+
+func pushbitsInit(p Params) string {
+	cfg := p.DataDir + "/config.yml"
+	return fmt.Sprintf(`mkdir -p %[1]s
+if [ ! -f %[2]s ]; then
+  cat > %[2]s <<EOF
+http:
+  listenaddress: '127.0.0.1'
+  port: %[3]d
+database:
+  dialect: 'sqlite3'
+  connection: %[4]q
+EOF
+fi
+`, shq(p.DataDir), shq(cfg), port(p), p.DataDir+"/pushbits.db")
+}
+
+func pushbitsRun(p Params) string {
+	cfg := p.DataDir + "/config.yml"
+	return fmt.Sprintf("sed -i 's|^  port: [0-9]*|  port: %d|' %s 2>/dev/null || true; exec pushbits -config %s",
+		port(p), shq(cfg), shq(cfg))
 }
 
 func listmonkRun(p Params) string {
