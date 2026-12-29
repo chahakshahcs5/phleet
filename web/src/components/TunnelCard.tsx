@@ -25,34 +25,39 @@ export default function TunnelCard() {
   })
 
   const st = query.data
+  const direct = st?.mode === 'direct'
   const serviceState = st?.serviceStatus || ''
   const transitioning = serviceState === 'Starting' || serviceState === 'Stopping'
   const busy = query.isLoading || action.isPending || transitioning
   const running = !!st?.running
   const service = !!st?.serviceInstalled
   const configured = !!st?.configured
-  const canStart = !!st && !running && !transitioning && (service || configured)
-  const canRestart = !!st && !transitioning && (service || configured)
-  const canStop = !!st && running && !transitioning
-  const statusLabel = transitioning
-    ? serviceState
-    : running
-      ? 'Running'
-      : service
-        ? 'Stopped'
-        : 'Not running'
-  const statusTone = running
+  const canStart = !direct && !!st && !running && !transitioning && (service || configured)
+  const canRestart = !direct && !!st && !transitioning && (service || configured)
+  const canStop = !direct && !!st && running && !transitioning
+  const statusLabel = direct
+    ? 'Direct edge'
+    : transitioning
+      ? serviceState
+      : running
+        ? 'Running'
+        : service
+          ? 'Stopped'
+          : 'Not running'
+  const statusTone = direct || running
     ? 'good'
     : transitioning
       ? 'warn'
       : service
         ? 'bad'
         : 'neutral'
-  const connector = service
-    ? 'Windows service'
-    : st?.mode === 'process'
-      ? 'Supervised process'
-      : 'No connector'
+  const connector = direct
+    ? 'Caddy / direct TLS'
+    : service
+      ? 'Windows service'
+      : st?.mode === 'process'
+        ? 'Supervised process'
+        : 'No connector'
   const error = st?.error || (action.error ? String(action.error) : '')
 
   return (
@@ -94,7 +99,7 @@ export default function TunnelCard() {
           <KeyValue label="Connector">{connector}</KeyValue>
         </div>
         <div className="divide-y divide-zinc-800/60">
-          <KeyValue label="Mode">{service ? 'Service control' : st?.mode === 'process' ? 'Child process' : '—'}</KeyValue>
+          <KeyValue label="Mode">{direct ? 'Direct (no cloudflared)' : service ? 'Service control' : st?.mode === 'process' ? 'Child process' : '—'}</KeyValue>
           <KeyValue label="Process">{st?.pid ? <span className="font-mono">pid {st.pid}</span> : '—'}</KeyValue>
           <KeyValue label="Log">
             {service ? (
@@ -116,11 +121,13 @@ export default function TunnelCard() {
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-3">
         <p className="max-w-xl text-[10px] leading-relaxed text-zinc-600">
-          {service
-            ? 'Starts or stops the installed cloudflared Windows service. The tunnel token stays in cloudflare.json.'
-            : configured
-              ? 'The Windows service is not installed. Start launches cloudflared with the saved tunnel token and supervises it.'
-              : 'Run phleet setup-cloudflare first, then the tunnel can be started here.'}
+          {direct
+            ? 'Direct edge mode is active (edge.json). Caddy terminates HTTPS and forwards HTTP/WebSocket traffic to phleetd; TCP exposure is controlled per addon or project.'
+            : service
+              ? 'Starts or stops the installed cloudflared Windows service. The tunnel token stays in cloudflare.json.'
+              : configured
+                ? 'The Windows service is not installed. Start launches cloudflared with the saved tunnel token and supervises it.'
+                : 'Run phleet setup-cloudflare first, then the tunnel can be started here.'}
         </p>
         <div className="flex items-center gap-1.5">
           <Button

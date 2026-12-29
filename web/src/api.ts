@@ -353,6 +353,8 @@ export const api = {
       failoverAfterSec?: number
       maxLagMs?: number
       leaseSec?: number
+      publicExposed?: boolean
+      publicIpAllowlist?: string
     },
   ) => request<{ addon: Addon }>(`/api/addons/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   addonConnection: (id: string) => request<AddonConnection>(`/api/addons/${id}/connection`),

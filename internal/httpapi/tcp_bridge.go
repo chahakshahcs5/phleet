@@ -22,10 +22,12 @@ type tcpBridge struct {
 }
 
 type bridgeListener struct {
-	addonID string
-	port    int
-	ln      net.Listener
-	done    chan struct{}
+	addonID   string
+	port      int
+	public    bool
+	allowlist string
+	ln        net.Listener
+	done      chan struct{}
 }
 
 func newTCPBridge(s *Server) *tcpBridge {
@@ -67,17 +69,38 @@ func (b *tcpBridge) syncAll() {
 	}
 }
 
+func (b *tcpBridge) wantPublic(a model.Addon) bool {
+	return a.PublicExposed || b.s.cfg.BridgeLAN
+}
+
+func (b *tcpBridge) restart(a model.Addon) error {
+	b.stop(a.ID)
+	return b.start(a)
+}
+
 func (b *tcpBridge) start(a model.Addon) error {
 	if a.BridgePort <= 0 {
 		return nil
 	}
+	wantPub := b.wantPublic(a)
 	b.mu.Lock()
-	if _, ok := b.listeners[a.ID]; ok {
+	if cur, ok := b.listeners[a.ID]; ok {
+		if cur.public == wantPub && cur.port == a.BridgePort && cur.allowlist == a.PublicIPAllowlist {
+			b.mu.Unlock()
+			return nil
+		}
+		delete(b.listeners, a.ID)
 		b.mu.Unlock()
-		return nil
+		_ = cur.ln.Close()
+		select {
+		case <-cur.done:
+		default:
+			close(cur.done)
+		}
+		b.mu.Lock()
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", a.BridgePort)
-	if b.s.cfg.BridgeLAN {
+	if wantPub {
 		addr = fmt.Sprintf("0.0.0.0:%d", a.BridgePort)
 	}
 	ln, err := net.Listen("tcp", addr)
@@ -85,10 +108,17 @@ func (b *tcpBridge) start(a model.Addon) error {
 		b.mu.Unlock()
 		return fmt.Errorf("bridge listen %s: %w", addr, err)
 	}
-	l := &bridgeListener{addonID: a.ID, port: a.BridgePort, ln: ln, done: make(chan struct{})}
+	l := &bridgeListener{
+		addonID:   a.ID,
+		port:      a.BridgePort,
+		public:    wantPub,
+		allowlist: a.PublicIPAllowlist,
+		ln:        ln,
+		done:      make(chan struct{}),
+	}
 	b.listeners[a.ID] = l
 	b.mu.Unlock()
-	b.s.log.Info("addon bridge listening", "addon", a.Slug, "port", a.BridgePort, "lan", b.s.cfg.BridgeLAN)
+	b.s.log.Info("addon bridge listening", "addon", a.Slug, "port", a.BridgePort, "public", wantPub)
 	go b.accept(l)
 	return nil
 }
@@ -148,6 +178,13 @@ func (s *Server) serveBridgeConn(addonID string, conn net.Conn) {
 	if err != nil {
 		return
 	}
+	if a.PublicExposed && a.PublicIPAllowlist != "" {
+		callerIP := remoteIPOnly(conn.RemoteAddr().String())
+		if !ipAllowed(callerIP, a.PublicIPAllowlist) {
+			s.log.Debug("bridge connection denied by allowlist", "addon", a.Slug, "from", callerIP)
+			return
+		}
+	}
 	placements, err := s.st.ListAddonPlacements(a.ID)
 	if err != nil {
 		return
@@ -173,6 +210,13 @@ func (s *Server) serveBridgeConn(addonID string, conn net.Conn) {
 	}
 	s.log.Debug("bridge connection", "addon", a.Slug, "from", conn.RemoteAddr())
 	tunnel.Bridge(conn, up)
+}
+
+func remoteIPOnly(addr string) string {
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		return host
+	}
+	return addr
 }
 
 func (s *Server) bridgeSyncSoon(a model.Addon) {

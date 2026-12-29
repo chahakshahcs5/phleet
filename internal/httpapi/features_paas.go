@@ -501,6 +501,12 @@ func (s *Server) upsertPreview(parent model.Project, prNum int, branch, ref stri
 		if branch == "" {
 			branch = parent.Branch
 		}
+		previewHost := slug + "." + s.appSuffix()
+		if s.OwnerPrefix() {
+			if h, herr := s.uniqueResourceHost(fmt.Sprintf("pr%d-", prNum), parent.Owner, parent.Slug, true); herr == nil {
+				previewHost = h
+			}
+		}
 		child = model.Project{
 			ID:              uuid.NewString(),
 			Name:            fmt.Sprintf("%s PR #%d", parent.Name, prNum),
@@ -515,7 +521,8 @@ func (s *Server) upsertPreview(parent model.Project, prNum int, branch, ref stri
 			StartCmd:        parent.StartCmd,
 			StaticDir:       parent.StaticDir,
 			HealthPath:      parent.HealthPath,
-			Hostname:        slug + "." + s.appSuffix(),
+			Hostname:        previewHost,
+			Owner:           parent.Owner,
 			Replicas:        1,
 			PinnedServer:    parent.PinnedServer,
 			Selector:        parent.Selector,

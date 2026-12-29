@@ -1126,7 +1126,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 			apiErr(w, 400, errors.New("custom domains are set per service, not on the stack"))
 			return
 		}
-		s.handleCreateStack(w, body)
+		s.handleCreateStack(w, body, s.requestOwner(r))
 		return
 	}
 	base := strings.TrimSpace(body.Slug)
@@ -1152,13 +1152,22 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 400, err)
 		return
 	}
+	owner := s.requestOwner(r)
 	hostname := ""
 	customHostname := ""
 	if kind != "worker" {
-		hostname = slug + "." + s.appSuffix()
-		if s.hostnameTaken(hostname) {
-			apiErr(w, 409, fmt.Errorf("hostname %s is already in use", hostname))
-			return
+		if s.OwnerPrefix() {
+			hostname, err = s.uniqueResourceHost("", owner, slug, true)
+			if err != nil {
+				apiErr(w, 409, err)
+				return
+			}
+		} else {
+			hostname = slug + "." + s.appSuffix()
+			if s.hostnameTaken(hostname) {
+				apiErr(w, 409, fmt.Errorf("hostname %s is already in use", hostname))
+				return
+			}
 		}
 		customHostname, err = s.normalizeCustomHostname(body.CustomHostname, "")
 		if err != nil {
@@ -1271,7 +1280,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		GitAuthType: gitType, GitAuthUsername: gitUser, GitAuthEnc: gitEnc,
 		Branch: branch, Runtime: "auto", BuildCmd: strings.TrimSpace(body.BuildCmd),
 		StartCmd: startCmd, StaticDir: staticDir, HealthPath: healthPath, Hostname: hostname,
-		CustomHostname: customHostname, Kind: kind,
+		CustomHostname: customHostname, Owner: owner, Kind: kind,
 		Selector: placement.FormatSelector(sel), Replicas: replicas, PinnedServer: pinned,
 		SourceType: srcType, ArtifactURL: artifactURL, ArtifactSHA256: artifactSHA256,
 		EnvEnc: envEnc, CreatedAt: time.Now().Unix(),
@@ -1289,7 +1298,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]any{"project": s.buildProjectView(p, true)})
 }
 
-func (s *Server) handleCreateStack(w http.ResponseWriter, body createProjectBody) {
+func (s *Server) handleCreateStack(w http.ResponseWriter, body createProjectBody, owner string) {
 	name := strings.TrimSpace(body.Name)
 	base := strings.TrimSpace(body.Slug)
 	if base == "" {
@@ -1398,7 +1407,7 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, body createProjectBody
 	parent := model.Project{
 		ID: uuid.NewString(), Name: name, Slug: parentSlug, Repo: repo, Branch: branch,
 		GitAuthType: gitType, GitAuthUsername: gitUser, GitAuthEnc: gitEnc,
-		Runtime: "auto", Hostname: "", Selector: "", Replicas: 1, PinnedServer: pinned,
+		Runtime: "auto", Hostname: "", Owner: owner, Selector: "", Replicas: 1, PinnedServer: pinned,
 		SourceType: srcType, ArtifactURL: artifactURL, ArtifactSHA256: artifactSHA256,
 		Kind: "stack", EnvEnc: envEnc, CreatedAt: now,
 	}
@@ -1452,10 +1461,18 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, body createProjectBody
 		}
 		hostname := ""
 		if svcKind != "worker" {
-			hostname = svcSlug + "." + s.appSuffix()
-			if s.hostnameTaken(hostname) {
-				fail(409, fmt.Errorf("hostname %s is already in use", hostname))
-				return
+			if s.OwnerPrefix() {
+				hostname, err = s.uniqueResourceHost("", owner, svcSlug, true)
+				if err != nil {
+					fail(409, err)
+					return
+				}
+			} else {
+				hostname = svcSlug + "." + s.appSuffix()
+				if s.hostnameTaken(hostname) {
+					fail(409, fmt.Errorf("hostname %s is already in use", hostname))
+					return
+				}
 			}
 		}
 		svcEnvEnc, err := s.encryptEnv(svc.Env)
@@ -1476,7 +1493,7 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, body createProjectBody
 		child := model.Project{
 			ID: uuid.NewString(), Name: svcName, Slug: svcSlug, Repo: repo, Branch: branch,
 			Runtime: "auto", BuildCmd: strings.TrimSpace(svc.BuildCmd), StartCmd: startCmd,
-			StaticDir: svcStaticDir, HealthPath: normalizeHealthPath(svc.HealthPath), Hostname: hostname, Selector: "",
+			StaticDir: svcStaticDir, HealthPath: normalizeHealthPath(svc.HealthPath), Hostname: hostname, Owner: owner, Selector: "",
 			Replicas: 1, PinnedServer: pinned, SourceType: srcType,
 			ArtifactURL: svcArtifactURL, ArtifactSHA256: svcArtifactSHA256,
 			ParentID: parent.ID, Kind: svcKind, StackOrder: i, EnvEnc: svcEnvEnc, CreatedAt: now,

@@ -120,6 +120,9 @@ func (s *Server) proxyStorage(w http.ResponseWriter, r *http.Request) bool {
 	if err != nil || addon.Hostname == "" {
 		return false
 	}
+	if !addon.Service && addon.Kind != "objectstore" {
+		return false
+	}
 	if addon.Service {
 		return s.proxyServiceAddon(w, r, addon)
 	}

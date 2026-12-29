@@ -82,13 +82,24 @@ func isTrustedProxy(remoteAddr string) bool {
 }
 
 func requestIP(r *http.Request) string {
+	return requestIPFor(r, true)
+}
+
+func (s *Server) requestIP(r *http.Request) string {
+	return requestIPFor(r, s.TrustCFIP())
+}
+
+func requestIPFor(r *http.Request, trustCFIP bool) string {
 	// Only trust forwarded IP headers when the peer is a local/private proxy
-	// (such as cloudflared on loopback). Direct callers must not be able to
-	// spoof CF-Connecting-IP/X-Forwarded-For to bypass login rate limiting.
+	// (such as Caddy or cloudflared on loopback). Only trust CF-Connecting-IP
+	// when running behind Cloudflare, so direct/Caddy clients cannot spoof it
+	// to bypass login rate limiting or IP allowlists.
 	if isTrustedProxy(r.RemoteAddr) {
-		if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); v != "" {
-			if ip := net.ParseIP(v); ip != nil {
-				return ip.String()
+		if trustCFIP {
+			if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); v != "" {
+				if ip := net.ParseIP(v); ip != nil {
+					return ip.String()
+				}
 			}
 		}
 		if v := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); v != "" {
@@ -122,6 +133,6 @@ func (s *Server) recordRequest(projectID, serverID string, r *http.Request, stat
 		ProjectID: projectID, ServerID: serverID, TS: time.Now().Unix(),
 		Method: r.Method, Path: requestPath(r), Status: status, Bytes: bytes,
 		DurationMS: time.Since(started).Milliseconds(),
-		Host:       r.Host, IP: requestIP(r),
+		Host:       r.Host, IP: s.requestIP(r),
 	})
 }

@@ -14,6 +14,9 @@ import (
 // StartBackground launches the failover reconciler and the alert evaluator.
 func (s *Server) StartBackground(ctx context.Context) {
 	s.bridges.syncAll()
+	if s.portForwards != nil {
+		s.portForwards.syncAll()
+	}
 	go s.reconcileLoop(ctx)
 	go s.alertLoop(ctx)
 	go s.tunnel.Run(ctx)
@@ -75,6 +78,9 @@ func (s *Server) reconcileAll() {
 	s.pruneExpiredPreviews()
 	if s.bridges != nil {
 		s.bridges.syncAll()
+	}
+	if s.portForwards != nil {
+		s.portForwards.syncAll()
 	}
 }
 

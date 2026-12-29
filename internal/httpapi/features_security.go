@@ -123,7 +123,7 @@ func (s *Server) checkProjectEdgePolicy(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return true
 	}
-	ip := requestIP(r)
+	ip := s.requestIP(r)
 	if allowlist != "" && !ipAllowed(ip, allowlist) {
 		s.recordRequest(p.ID, "", r, http.StatusForbidden, 0, time.Now())
 		http.Error(w, "IP address is not allowed", http.StatusForbidden)
@@ -208,7 +208,7 @@ func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request, user
 		UserID:    userID,
 		Username:  username,
 		Role:      role,
-		IP:        requestIP(r),
+		IP:        s.requestIP(r),
 		UserAgent: ua,
 		ExpiresAt: exp,
 	})

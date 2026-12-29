@@ -184,6 +184,7 @@ export interface Project {
   healthPath: string
   hostname: string
   customHostname?: string
+  owner?: string
   selector: string
   replicas: number
   pinnedServer: string
@@ -345,7 +346,10 @@ export interface Addon {
   pinnedServer: string
   port: number
   bridgePort?: number
+  publicExposed?: boolean
+  publicIpAllowlist?: string
   hostname?: string
+  owner?: string
   epoch: number
   dataDir?: string
   sizeLimitMB: number
@@ -380,6 +384,7 @@ export interface Addon {
   env?: Record<string, string>
   url?: string
   s3Endpoint?: string
+  publicEndpoint?: string
 }
 
 export interface AddonConnection {
@@ -390,6 +395,8 @@ export interface AddonConnection {
   database: string
   host: string
   port: number
+  publicEndpoint?: string
+  publicExposed?: boolean
   note: string
 }
 

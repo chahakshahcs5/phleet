@@ -70,11 +70,12 @@ type addonView struct {
 	Bindings     []model.AddonBinding `json:"bindings"`
 	Relays       []addonRelayView     `json:"relays,omitempty"`
 	Env          map[string]string    `json:"env,omitempty"`
-	URL          string               `json:"url,omitempty"`
-	S3Endpoint   string               `json:"s3Endpoint,omitempty"`
-	Backups      []model.Backup       `json:"backups,omitempty"`
-	Installed    bool                 `json:"installed"`
-	BridgeActive bool                 `json:"bridgeActive"`
+	URL            string               `json:"url,omitempty"`
+	S3Endpoint     string               `json:"s3Endpoint,omitempty"`
+	PublicEndpoint string               `json:"publicEndpoint,omitempty"`
+	Backups        []model.Backup       `json:"backups,omitempty"`
+	Installed      bool                 `json:"installed"`
+	BridgeActive   bool                 `json:"bridgeActive"`
 }
 
 func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
@@ -126,12 +127,21 @@ func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
 	if backups, err := s.st.ListBackups(a.ID, 10); err == nil {
 		v.Backups = backups
 	}
-	if a.Hostname != "" {
+	if a.Hostname != "" && (a.Service || a.Kind == engines.KindObjectStore) {
 		scheme := "http"
 		if _, fleetHost := s.Edge(); fleetHost != "" {
 			scheme = "https"
 		}
 		v.S3Endpoint = scheme + "://" + a.Hostname
+	}
+	if a.PublicExposed && a.BridgePort > 0 {
+		host := a.Hostname
+		if host == "" {
+			_, host = s.Edge()
+		}
+		if host != "" {
+			v.PublicEndpoint = fmt.Sprintf("%s:%d", host, a.BridgePort)
+		}
 	}
 	if withSecrets {
 		if creds, err := s.decryptAddonCreds(a); err == nil {
@@ -828,15 +838,30 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 			return
 		}
 	}
+	owner := s.requestOwner(r)
 	hostname := ""
 	if service {
-		hostname, err = s.serviceHostname(name)
+		if s.OwnerPrefix() {
+			hostname, err = s.uniqueResourceHost("svc-", owner, name, true)
+		} else {
+			hostname, err = s.serviceHostname(name)
+		}
 		if err != nil {
 			apiErr(w, 500, err)
 			return
 		}
 	} else if eng.Kind == engines.KindObjectStore {
-		hostname, err = s.addonHostname(name)
+		if s.OwnerPrefix() {
+			hostname, err = s.uniqueResourceHost("s3-", owner, name, true)
+		} else {
+			hostname, err = s.addonHostname(name)
+		}
+		if err != nil {
+			apiErr(w, 500, err)
+			return
+		}
+	} else if !eng.Embedded && s.OwnerPrefix() {
+		hostname, err = s.uniqueResourceHost("db-", owner, name, true)
 		if err != nil {
 			apiErr(w, 500, err)
 			return
@@ -849,7 +874,7 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 	now := time.Now().Unix()
 	a := model.Addon{
 		ID: uuid.NewString(), Name: name, Slug: slug, Engine: eng.ID, Kind: eng.Kind,
-		OwnerProjectID: project.ID, PinnedServer: serverID, Port: port,
+		OwnerProjectID: project.ID, Owner: owner, PinnedServer: serverID, Port: port,
 		BridgePort: bridgePort, Hostname: hostname, DataDir: dataDir,
 		SizeLimitMB: body.SizeLimitMB, ReplicationMode: replicationMode(eng),
 		FailoverAfterSec: 120, MaxLagMS: 30000, LeaseSec: 60,
@@ -1320,10 +1345,12 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		AutoFailover     *bool  `json:"autoFailover"`
-		FailoverAfterSec *int   `json:"failoverAfterSec"`
-		MaxLagMS         *int64 `json:"maxLagMs"`
-		LeaseSec         *int   `json:"leaseSec"`
+		AutoFailover      *bool   `json:"autoFailover"`
+		FailoverAfterSec  *int    `json:"failoverAfterSec"`
+		MaxLagMS          *int64  `json:"maxLagMs"`
+		LeaseSec          *int    `json:"leaseSec"`
+		PublicExposed     *bool   `json:"publicExposed"`
+		PublicIPAllowlist *string `json:"publicIpAllowlist"`
 	}
 	if err := readJSON(r, &body, 1<<16); err != nil {
 		apiErr(w, 400, err)
@@ -1333,6 +1360,33 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 	if body.AutoFailover != nil && *body.AutoFailover && (eng == nil || eng.StandbyInit == nil) {
 		apiErr(w, 409, errors.New("this engine has no standby to promote"))
 		return
+	}
+	bridgeChanged := false
+	if body.PublicExposed != nil {
+		if *body.PublicExposed && (eng == nil || eng.Embedded || a.Service || a.Kind == engines.KindObjectStore || a.BridgePort <= 0) {
+			apiErr(w, 409, errors.New("public TCP exposure is only available for non-embedded TCP addons"))
+			return
+		}
+		if *body.PublicExposed != a.PublicExposed {
+			a.PublicExposed = *body.PublicExposed
+			bridgeChanged = true
+		}
+		if a.PublicExposed && a.Hostname == "" && s.BaseDomain() != "" {
+			if h, herr := s.uniqueResourceHost("db-", a.Owner, a.Name, s.OwnerPrefix()); herr == nil {
+				a.Hostname = h
+			}
+		}
+	}
+	if body.PublicIPAllowlist != nil {
+		raw := strings.TrimSpace(*body.PublicIPAllowlist)
+		if err := validateIPAllowlist(raw); err != nil {
+			apiErr(w, 400, err)
+			return
+		}
+		if raw != a.PublicIPAllowlist {
+			a.PublicIPAllowlist = raw
+			bridgeChanged = true
+		}
 	}
 	if body.AutoFailover != nil {
 		a.AutoFailover = *body.AutoFailover
@@ -1376,6 +1430,12 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 	if err := s.st.UpdateAddon(a); err != nil {
 		apiErr(w, 500, err)
 		return
+	}
+	if bridgeChanged && s.bridges != nil {
+		if a.Status != "stopped" {
+			_ = s.bridges.restart(a)
+		}
+		_ = s.st.AddEvent("ui", "addon.exposure", a.ID, fmt.Sprintf("public=%t port=%d allowlist=%s", a.PublicExposed, a.BridgePort, a.PublicIPAllowlist))
 	}
 	if s.hub.Online(a.PinnedServer) {
 		_ = s.hub.Send(a.PinnedServer, agentproto.TypeAddonLease, agentproto.AddonLeaseRequest{
@@ -1976,11 +2036,26 @@ func (s *Server) handleAddonConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	params := addonParams(a, creds)
 	env := engines.EnvFor(a.Engine, params)
+	publicEndpoint := ""
+	if a.PublicExposed && a.BridgePort > 0 {
+		host := a.Hostname
+		if host == "" {
+			_, host = s.Edge()
+		}
+		if host != "" {
+			publicEndpoint = fmt.Sprintf("%s:%d", host, a.BridgePort)
+		}
+	}
+	note := "reachable from apps on the same phone over loopback; use the console for remote access"
+	if publicEndpoint != "" {
+		note = fmt.Sprintf("public TCP exposure is enabled at %s; restrict with an IP allowlist if possible", publicEndpoint)
+	}
 	writeJSON(w, 200, map[string]any{
 		"env": env, "url": addonURL(a.Engine, env),
 		"user": creds.User, "password": creds.Password, "database": creds.Database,
 		"host": "127.0.0.1", "port": a.Port,
-		"note": "reachable from apps on the same phone over loopback; use the console for remote access",
+		"publicEndpoint": publicEndpoint, "publicExposed": a.PublicExposed,
+		"note": note,
 	})
 }
 

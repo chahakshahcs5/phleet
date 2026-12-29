@@ -7,19 +7,20 @@ import (
 	"phleet/internal/model"
 )
 
-const addonCols = `id,name,slug,engine,kind,owner_project_id,pinned_server,port,data_dir,size_limit_mb,replication_mode,status,last_error,env_enc,config_enc,service,app_id,version,created_at,updated_at,hostname,bridge_port,epoch,auto_failover,failover_after_sec,max_lag_ms,lease_sec,lease_until,data_used_mb,usage_checked_at`
+const addonCols = `id,name,slug,engine,kind,owner_project_id,pinned_server,port,data_dir,size_limit_mb,replication_mode,status,last_error,env_enc,config_enc,service,app_id,version,created_at,updated_at,hostname,bridge_port,epoch,auto_failover,failover_after_sec,max_lag_ms,lease_sec,lease_until,data_used_mb,usage_checked_at,owner,public_exposed,public_ip_allowlist`
 
 func (s *Store) scanAddon(row interface{ Scan(...any) error }) (model.Addon, error) {
 	var a model.Addon
-	var auto, service int
+	var auto, service, pub int
 	err := row.Scan(&a.ID, &a.Name, &a.Slug, &a.Engine, &a.Kind, &a.OwnerProjectID,
 		&a.PinnedServer, &a.Port, &a.DataDir, &a.SizeLimitMB, &a.ReplicationMode,
 		&a.Status, &a.LastError, &a.EnvEnc, &a.ConfigEnc, &service, &a.AppID, &a.Version,
 		&a.CreatedAt, &a.UpdatedAt, &a.Hostname, &a.BridgePort, &a.Epoch,
 		&auto, &a.FailoverAfterSec, &a.MaxLagMS, &a.LeaseSec, &a.LeaseUntil,
-		&a.DataUsedMB, &a.UsageCheckedAt)
+		&a.DataUsedMB, &a.UsageCheckedAt, &a.Owner, &pub, &a.PublicIPAllowlist)
 	a.AutoFailover = auto != 0
 	a.Service = service != 0
+	a.PublicExposed = pub != 0
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -42,34 +43,40 @@ func (s *Store) CreateAddon(a model.Addon) error {
 	if a.Epoch <= 0 {
 		a.Epoch = 1
 	}
-	auto, service := 0, 0
+	auto, service, pub := 0, 0, 0
 	if a.AutoFailover {
 		auto = 1
 	}
 	if a.Service {
 		service = 1
 	}
+	if a.PublicExposed {
+		pub = 1
+	}
 	_, err := s.db.Exec(`INSERT INTO addons
-(id,name,slug,engine,kind,owner_project_id,pinned_server,port,data_dir,size_limit_mb,replication_mode,status,last_error,env_enc,config_enc,service,app_id,version,created_at,updated_at,hostname,bridge_port,epoch,auto_failover,failover_after_sec,max_lag_ms,lease_sec,lease_until)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+(id,name,slug,engine,kind,owner_project_id,pinned_server,port,data_dir,size_limit_mb,replication_mode,status,last_error,env_enc,config_enc,service,app_id,version,created_at,updated_at,hostname,bridge_port,epoch,auto_failover,failover_after_sec,max_lag_ms,lease_sec,lease_until,owner,public_exposed,public_ip_allowlist)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.Name, a.Slug, a.Engine, a.Kind, a.OwnerProjectID, a.PinnedServer, a.Port,
 		a.DataDir, a.SizeLimitMB, a.ReplicationMode, a.Status, a.LastError, a.EnvEnc, a.ConfigEnc,
 		service, a.AppID, a.Version, a.CreatedAt, a.UpdatedAt, a.Hostname, a.BridgePort, a.Epoch,
-		auto, a.FailoverAfterSec, a.MaxLagMS, a.LeaseSec, a.LeaseUntil)
+		auto, a.FailoverAfterSec, a.MaxLagMS, a.LeaseSec, a.LeaseUntil, a.Owner, pub, a.PublicIPAllowlist)
 	return err
 }
 
 func (s *Store) UpdateAddon(a model.Addon) error {
-	auto := 0
+	auto, pub := 0, 0
 	if a.AutoFailover {
 		auto = 1
 	}
+	if a.PublicExposed {
+		pub = 1
+	}
 	_, err := s.db.Exec(`UPDATE addons SET name=?, slug=?, port=?, data_dir=?, size_limit_mb=?,
 replication_mode=?, status=?, last_error=?, env_enc=?, pinned_server=?, hostname=?, bridge_port=?, epoch=?,
-auto_failover=?, failover_after_sec=?, max_lag_ms=?, lease_sec=?, lease_until=?, updated_at=? WHERE id=?`,
+auto_failover=?, failover_after_sec=?, max_lag_ms=?, lease_sec=?, lease_until=?, owner=?, public_exposed=?, public_ip_allowlist=?, updated_at=? WHERE id=?`,
 		a.Name, a.Slug, a.Port, a.DataDir, a.SizeLimitMB, a.ReplicationMode, a.Status,
 		a.LastError, a.EnvEnc, a.PinnedServer, a.Hostname, a.BridgePort, a.Epoch,
-		auto, a.FailoverAfterSec, a.MaxLagMS, a.LeaseSec, a.LeaseUntil, now(), a.ID)
+		auto, a.FailoverAfterSec, a.MaxLagMS, a.LeaseSec, a.LeaseUntil, a.Owner, pub, a.PublicIPAllowlist, now(), a.ID)
 	return err
 }
 

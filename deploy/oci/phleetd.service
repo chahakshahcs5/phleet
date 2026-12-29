@@ -1,0 +1,21 @@
+[Unit]
+Description=phleet control plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=phleet
+Group=phleet
+WorkingDirectory=/var/lib/phleet
+ExecStart=/opt/phleet/phleetd -addr 127.0.0.1:8080 -data /var/lib/phleet -storage-max-mb 512 -public-tcp-ports 20000-20499 -public-udp-ports 20500-20999
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/phleet
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

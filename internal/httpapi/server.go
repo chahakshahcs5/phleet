@@ -62,7 +62,8 @@ type Server struct {
 
 	tunnel *tunnelManager
 
-	bridges *tcpBridge
+	bridges      *tcpBridge
+	portForwards *portForwardManager
 
 	reconcileCh chan struct{}
 	reqLogCh    chan model.RequestLog
@@ -92,6 +93,7 @@ func New(cfg *config.Config, st *store.Store, log *slog.Logger) *Server {
 	}
 	s.edge.publicURL = cfg.PublicURL
 	s.bridges = newTCPBridge(s)
+	s.portForwards = newPortForwardManager(s)
 	s.hub = hub.New(hub.Callbacks{
 		OnHello:       s.onHello,
 		OnHeartbeat:   s.onHeartbeat,
@@ -116,6 +118,9 @@ func (s *Server) Hub() *hub.Hub { return s.hub }
 func (s *Server) Close() {
 	if s.bridges != nil {
 		s.bridges.stopAll()
+	}
+	if s.portForwards != nil {
+		s.portForwards.stopAll()
 	}
 	s.hub.CloseAll()
 }
@@ -266,6 +271,10 @@ func (s *Server) routes() {
 	api.HandleFunc("GET /projects/{id}/secrets", s.handleListProjectSecrets)
 	api.HandleFunc("PUT /projects/{id}/secrets/{name}", s.handlePutProjectSecret)
 	api.HandleFunc("DELETE /projects/{id}/secrets/{name}", s.handleDeleteProjectSecret)
+	api.HandleFunc("GET /projects/{id}/ports", s.handleListPortForwards)
+	api.HandleFunc("POST /projects/{id}/ports", s.handleCreatePortForward)
+	api.HandleFunc("PATCH /projects/{id}/ports/{forwardId}", s.handleUpdatePortForward)
+	api.HandleFunc("DELETE /projects/{id}/ports/{forwardId}", s.handleDeletePortForward)
 	api.HandleFunc("POST /projects/{id}/domain/cloudflare", s.handleCreateCustomDomain)
 	api.HandleFunc("POST /projects/{id}/restart", s.handleProjectAction("restart"))
 	api.HandleFunc("POST /projects/{id}/stop", s.handleProjectAction("stop"))
@@ -414,6 +423,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /hooks/github/{id}", s.handleGithubWebhook)
 	s.mux.HandleFunc("POST /hooks/gitlab/{id}", s.handleGitlabWebhook)
 	s.mux.HandleFunc("/healthz", s.handleHealth)
+	s.mux.HandleFunc("GET /internal/tls/ask", s.handleTLSAsk)
 	s.mux.Handle("GET /metrics", s.requirePanelAuth(http.HandlerFunc(s.handlePrometheus)))
 	s.mux.HandleFunc("POST /mcp", s.handleMCP)
 	s.mux.HandleFunc("/download/agent", s.handleAgentDownload)
@@ -570,7 +580,7 @@ func (s *Server) pruneAuthFailsLocked(now time.Time) {
 // attempts. It is intentionally per-process: a restart clears the counters,
 // but it is enough to stop online guessing against a public panel.
 func (s *Server) loginBlocked(r *http.Request) (time.Duration, bool) {
-	key := requestIP(r)
+	key := s.requestIP(r)
 	now := time.Now()
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
@@ -593,7 +603,7 @@ func (s *Server) loginBlocked(r *http.Request) (time.Duration, bool) {
 }
 
 func (s *Server) loginFailed(r *http.Request) {
-	key := requestIP(r)
+	key := s.requestIP(r)
 	now := time.Now()
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
@@ -624,7 +634,7 @@ var dummyPasswordHash = func() string {
 }()
 
 func (s *Server) loginSucceeded(r *http.Request) {
-	key := requestIP(r)
+	key := s.requestIP(r)
 	s.authMu.Lock()
 	delete(s.authFails, key)
 	s.authMu.Unlock()
@@ -901,7 +911,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil || u.Disabled || !valid {
 			s.loginFailed(r)
-			_ = s.st.AddEvent("auth", "login.failed", "", "user:"+username+" ip:"+requestIP(r))
+			_ = s.st.AddEvent("auth", "login.failed", "", "user:"+username+" ip:"+s.requestIP(r))
 			time.Sleep(250 * time.Millisecond)
 			writeJSON(w, 401, map[string]any{"error": "wrong username or password"})
 			return
@@ -913,20 +923,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		if !ok {
 			s.loginFailed(r)
-			_ = s.st.AddEvent("auth", "login.failed", "", "user:"+u.Username+" ip:"+requestIP(r)+" (2FA)")
+			_ = s.st.AddEvent("auth", "login.failed", "", "user:"+u.Username+" ip:"+s.requestIP(r)+" (2FA)")
 			time.Sleep(250 * time.Millisecond)
 			writeJSON(w, 401, map[string]any{"error": "invalid 2FA code"})
 			return
 		}
 		s.loginSucceeded(r)
-		_ = s.st.AddEvent("auth", "login.success", u.ID, "user:"+u.Username+" ip:"+requestIP(r))
+		_ = s.st.AddEvent("auth", "login.success", u.ID, "user:"+u.Username+" ip:"+s.requestIP(r))
 		s.issueSessionCookie(w, r, u.ID, u.Username, u.Role, s.userSession(u.ID, u.SessionVersion, exp), exp)
 		writeJSON(w, 200, map[string]any{"ok": true, "version": config.Version, "role": u.Role, "username": u.Username})
 		return
 	}
 	if !secureEq(strings.TrimSpace(body.Token), s.cfg.AdminToken) {
 		s.loginFailed(r)
-		_ = s.st.AddEvent("auth", "login.failed", "", "admin token ip:"+requestIP(r))
+		_ = s.st.AddEvent("auth", "login.failed", "", "admin token ip:"+s.requestIP(r))
 		time.Sleep(250 * time.Millisecond)
 		writeJSON(w, 401, map[string]any{"error": "wrong token"})
 		return
@@ -939,14 +949,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		if !ok {
 			s.loginFailed(r)
-			_ = s.st.AddEvent("auth", "login.failed", "", "admin token ip:"+requestIP(r)+" (2FA)")
+			_ = s.st.AddEvent("auth", "login.failed", "", "admin token ip:"+s.requestIP(r)+" (2FA)")
 			time.Sleep(250 * time.Millisecond)
 			writeJSON(w, 401, map[string]any{"error": "invalid 2FA code"})
 			return
 		}
 	}
 	s.loginSucceeded(r)
-	_ = s.st.AddEvent("auth", "login.success", "", "admin token ip:"+requestIP(r))
+	_ = s.st.AddEvent("auth", "login.success", "", "admin token ip:"+s.requestIP(r))
 	s.issueSessionCookie(w, r, "", "admin", "admin", s.sign(exp), exp)
 	writeJSON(w, 200, map[string]any{"ok": true, "version": config.Version, "role": "admin"})
 }

@@ -19,6 +19,7 @@ import (
 
 	"phleet/internal/cloudflare"
 	"phleet/internal/config"
+	"phleet/internal/edge"
 	"phleet/internal/httpapi"
 	"phleet/internal/store"
 )
@@ -32,8 +33,13 @@ func main() {
 	bridgeLAN := flag.Bool("bridge-lan", false, "bind addon TCP bridges to 0.0.0.0 instead of loopback")
 	storageMaxMB := flag.Int("storage-max-mb", 96, "max S3 request body in MB (96 matches Cloudflare; raise it for direct/LAN use)")
 	appPortsSpec := flag.String("app-ports", fmt.Sprintf("%d-%d", config.DefaultAppPortRange.Start, config.DefaultAppPortRange.End), "inclusive TCP port range allocated to project apps on each phone")
-	bridgePortsSpec := flag.String("bridge-ports", fmt.Sprintf("%d-%d", config.DefaultBridgePortRange.Start, config.DefaultBridgePortRange.End), "inclusive loopback TCP port range for addon PC bridges")
+	bridgePortsSpec := flag.String("bridge-ports", fmt.Sprintf("%d-%d", config.DefaultBridgePortRange.Start, config.DefaultBridgePortRange.End), "inclusive loopback/public TCP port range for addon bridges")
 	relayPortsSpec := flag.String("relay-ports", fmt.Sprintf("%d-%d", config.DefaultRelayPortRange.Start, config.DefaultRelayPortRange.End), "inclusive loopback TCP port range for cross-phone addon relays")
+	publicTCPPortsSpec := flag.String("public-tcp-ports", fmt.Sprintf("%d-%d", config.DefaultPublicTCPPortRange.Start, config.DefaultPublicTCPPortRange.End), "inclusive public TCP port range for project port forwards")
+	publicUDPPortsSpec := flag.String("public-udp-ports", fmt.Sprintf("%d-%d", config.DefaultPublicUDPPortRange.Start, config.DefaultPublicUDPPortRange.End), "inclusive public UDP port range reserved for project UDP forwards")
+	edgeModeFlag := flag.String("edge-mode", "", "edge mode override: direct or cloudflare (defaults to edge.json or cloudflare.json)")
+	domainFlag := flag.String("domain", "", "base domain override for direct edge mode (e.g. example.com)")
+	panelHostFlag := flag.String("panel-host", "", "panel hostname override (defaults to domain in direct mode)")
 	flag.Parse()
 
 	level := slog.LevelInfo
@@ -57,6 +63,16 @@ func main() {
 		log.Error("invalid -relay-ports", "err", err)
 		os.Exit(2)
 	}
+	publicTCPPorts, err := config.ParsePortRange(*publicTCPPortsSpec, config.DefaultPublicTCPPortRange)
+	if err != nil {
+		log.Error("invalid -public-tcp-ports", "err", err)
+		os.Exit(2)
+	}
+	publicUDPPorts, err := config.ParsePortRange(*publicUDPPortsSpec, config.DefaultPublicUDPPortRange)
+	if err != nil {
+		log.Error("invalid -public-udp-ports", "err", err)
+		os.Exit(2)
+	}
 
 	cfg, err := config.Load(*dataDir)
 	if err != nil {
@@ -64,6 +80,12 @@ func main() {
 		os.Exit(1)
 	}
 	flagPublicURL := *publicURL
+	overrides := edgeOverrides{
+		publicURL: flagPublicURL,
+		mode:      strings.TrimSpace(*edgeModeFlag),
+		domain:    strings.TrimSpace(*domainFlag),
+		panelHost: strings.TrimSpace(*panelHostFlag),
+	}
 	cfg.Addr = *addr
 	cfg.PublicURL = flagPublicURL
 	cfg.BridgeLAN = *bridgeLAN
@@ -71,6 +93,8 @@ func main() {
 	cfg.AppPorts = appPorts
 	cfg.BridgePorts = bridgePorts
 	cfg.RelayPorts = relayPorts
+	cfg.PublicTCPPorts = publicTCPPorts
+	cfg.PublicUDPPorts = publicUDPPorts
 
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {
@@ -87,10 +111,10 @@ func main() {
 	publishAssets(cfg, log)
 
 	api := httpapi.New(cfg, st, log)
-	edgeURL, fleetHost, baseDomain := edgeFromConfig(cfg, flagPublicURL)
-	if edgeURL != "" || fleetHost != "" || baseDomain != "" {
-		cfg.PublicURL = edgeURL
-		api.SetEdgeConfig(edgeURL, fleetHost, baseDomain)
+	ec := edgeFromConfig(cfg, overrides)
+	if ec.publicURL != "" || ec.fleetHost != "" || ec.baseDomain != "" || ec.mode != "" {
+		cfg.PublicURL = ec.publicURL
+		api.SetEdgeFull(ec.mode, ec.publicURL, ec.fleetHost, ec.baseDomain, ec.trustCFIP, ec.ownerPrefix)
 	}
 	handler := api.Handler()
 
@@ -106,7 +130,7 @@ func main() {
 	defer stop()
 
 	go janitor(ctx, st, log)
-	go watchEdge(ctx, cfg, flagPublicURL, api, log)
+	go watchEdge(ctx, cfg, overrides, api, log)
 	api.StartBackground(ctx)
 
 	go func() {
@@ -195,38 +219,98 @@ func janitor(ctx context.Context, st *store.Store, log *slog.Logger) {
 	}
 }
 
-// edgeFromConfig reads the tunnel configuration written by
-// `phleet setup-cloudflare`. Missing config means "local only". flagPublicURL
-// comes from -public-url so hot-reloads of cloudflare.json do not keep a stale
-// URL derived from the previous config.
-func edgeFromConfig(cfg *config.Config, flagPublicURL string) (publicURL, fleetHost, baseDomain string) {
-	conf, err := cloudflare.LoadConfig(cfg.CloudflaredConfig())
-	if err != nil || conf.Domain == "" {
-		return flagPublicURL, "", ""
-	}
-	baseDomain = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(conf.Domain, ".")))
-	fleetHost = conf.ResolvedPanelHost()
-	publicURL = "https://" + fleetHost
-	if flagPublicURL != "" {
-		publicURL = flagPublicURL
-	}
-	return publicURL, fleetHost, baseDomain
+type edgeOverrides struct {
+	publicURL string
+	mode      string
+	domain    string
+	panelHost string
 }
 
-func watchEdge(ctx context.Context, cfg *config.Config, flagPublicURL string, api *httpapi.Server, log *slog.Logger) {
+type resolvedEdge struct {
+	mode        string
+	publicURL   string
+	fleetHost   string
+	baseDomain  string
+	trustCFIP   bool
+	ownerPrefix bool
+}
+
+// edgeFromConfig reads edge.json (provider-agnostic direct/Caddy mode) first,
+// falling back to legacy cloudflare.json written by `phleet setup-cloudflare`.
+func edgeFromConfig(cfg *config.Config, ov edgeOverrides) resolvedEdge {
+	if ec, err := edge.LoadConfig(cfg.EdgeConfig()); err == nil && (ec.Domain != "" || ec.PanelHost != "" || ec.Mode != "") {
+		if m := edge.NormalizeMode(ov.mode); m != "" {
+			ec.Mode = m
+		}
+		if ov.domain != "" {
+			ec.Domain = ov.domain
+		}
+		if ov.panelHost != "" {
+			ec.PanelHost = ov.panelHost
+		}
+		publicURL := ec.ResolvedPublicURL()
+		if ov.publicURL != "" {
+			publicURL = ov.publicURL
+		}
+		return resolvedEdge{
+			mode:        ec.ResolvedMode(),
+			publicURL:   publicURL,
+			fleetHost:   ec.ResolvedPanelHost(),
+			baseDomain:  edge.NormalizeDomain(ec.Domain),
+			trustCFIP:   ec.ShouldTrustCFIP(),
+			ownerPrefix: ec.ShouldPrefixOwner(),
+		}
+	}
+	if m := edge.NormalizeMode(ov.mode); m == edge.ModeDirect || (ov.domain != "" && m != edge.ModeCloudflare) {
+		ec := edge.Config{Mode: edge.ModeDirect, Domain: ov.domain, PanelHost: ov.panelHost, PublicURL: ov.publicURL}
+		return resolvedEdge{
+			mode:        edge.ModeDirect,
+			publicURL:   ec.ResolvedPublicURL(),
+			fleetHost:   ec.ResolvedPanelHost(),
+			baseDomain:  edge.NormalizeDomain(ec.Domain),
+			trustCFIP:   false,
+			ownerPrefix: true,
+		}
+	}
+	conf, err := cloudflare.LoadConfig(cfg.CloudflaredConfig())
+	if err != nil || conf.Domain == "" {
+		return resolvedEdge{
+			mode:        edge.ModeCloudflare,
+			publicURL:   ov.publicURL,
+			trustCFIP:   true,
+			ownerPrefix: false,
+		}
+	}
+	baseDomain := edge.NormalizeDomain(conf.Domain)
+	fleetHost := conf.ResolvedPanelHost()
+	publicURL := "https://" + fleetHost
+	if ov.publicURL != "" {
+		publicURL = ov.publicURL
+	}
+	return resolvedEdge{
+		mode:        edge.ModeCloudflare,
+		publicURL:   publicURL,
+		fleetHost:   fleetHost,
+		baseDomain:  baseDomain,
+		trustCFIP:   true,
+		ownerPrefix: false,
+	}
+}
+
+func watchEdge(ctx context.Context, cfg *config.Config, ov edgeOverrides, api *httpapi.Server, log *slog.Logger) {
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	last := ""
 	apply := func() {
-		publicURL, host, base := edgeFromConfig(cfg, flagPublicURL)
-		key := publicURL + "|" + host + "|" + base
+		ec := edgeFromConfig(cfg, ov)
+		key := fmt.Sprintf("%s|%s|%s|%s|%t|%t", ec.mode, ec.publicURL, ec.fleetHost, ec.baseDomain, ec.trustCFIP, ec.ownerPrefix)
 		if key == last {
 			return
 		}
 		last = key
-		api.SetEdgeConfig(publicURL, host, base)
-		if host != "" || publicURL != "" {
-			log.Info("edge configured", "public", publicURL, "panelHost", host, "baseDomain", base)
+		api.SetEdgeFull(ec.mode, ec.publicURL, ec.fleetHost, ec.baseDomain, ec.trustCFIP, ec.ownerPrefix)
+		if ec.fleetHost != "" || ec.publicURL != "" {
+			log.Info("edge configured", "mode", ec.mode, "public", ec.publicURL, "panelHost", ec.fleetHost, "baseDomain", ec.baseDomain, "trustCfIp", ec.trustCFIP, "ownerPrefix", ec.ownerPrefix)
 		}
 	}
 	apply()

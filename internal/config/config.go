@@ -41,9 +41,11 @@ type PortRange struct {
 }
 
 var (
-	DefaultAppPortRange    = PortRange{Start: 4100, End: 4999}
-	DefaultBridgePortRange = PortRange{Start: 15400, End: 16499}
-	DefaultRelayPortRange  = PortRange{Start: 16500, End: 17499}
+	DefaultAppPortRange       = PortRange{Start: 4100, End: 4999}
+	DefaultBridgePortRange    = PortRange{Start: 15400, End: 16499}
+	DefaultRelayPortRange     = PortRange{Start: 16500, End: 17499}
+	DefaultPublicTCPPortRange = PortRange{Start: 20000, End: 20499}
+	DefaultPublicUDPPortRange = PortRange{Start: 20500, End: 20999}
 )
 
 // ParsePortRange parses "start-end" (inclusive) into a PortRange. An empty
@@ -95,6 +97,8 @@ type Config struct {
 	AppPorts       PortRange
 	BridgePorts    PortRange
 	RelayPorts     PortRange
+	PublicTCPPorts PortRange
+	PublicUDPPorts PortRange
 	TermuxHome     string
 	AdminToken     string
 	AgentToken     string
@@ -123,6 +127,20 @@ func (c *Config) ResolvedRelayPorts() PortRange {
 		return c.RelayPorts
 	}
 	return DefaultRelayPortRange
+}
+
+func (c *Config) ResolvedPublicTCPPorts() PortRange {
+	if c != nil && c.PublicTCPPorts.Start > 0 && c.PublicTCPPorts.End >= c.PublicTCPPorts.Start {
+		return c.PublicTCPPorts
+	}
+	return DefaultPublicTCPPortRange
+}
+
+func (c *Config) ResolvedPublicUDPPorts() PortRange {
+	if c != nil && c.PublicUDPPorts.Start > 0 && c.PublicUDPPorts.End >= c.PublicUDPPorts.Start {
+		return c.PublicUDPPorts
+	}
+	return DefaultPublicUDPPortRange
 }
 
 func (c *Config) ResolvedTermuxHome() string {
@@ -167,16 +185,18 @@ func Load(dataDir string) (*Config, error) {
 		termuxHome = DefaultTermuxHome
 	}
 	return &Config{
-		DataDir:     dataDir,
-		AppPorts:    DefaultAppPortRange,
-		BridgePorts: DefaultBridgePortRange,
-		RelayPorts:  DefaultRelayPortRange,
-		TermuxHome:  termuxHome,
-		AdminToken:  admin,
-		AgentToken:  agent,
-		SessionKey:  []byte(key),
-		SigningKey:  []byte(signingKey),
-		UpdateKey:   updateKey,
+		DataDir:        dataDir,
+		AppPorts:       DefaultAppPortRange,
+		BridgePorts:    DefaultBridgePortRange,
+		RelayPorts:     DefaultRelayPortRange,
+		PublicTCPPorts: DefaultPublicTCPPortRange,
+		PublicUDPPorts: DefaultPublicUDPPortRange,
+		TermuxHome:     termuxHome,
+		AdminToken:     admin,
+		AgentToken:     agent,
+		SessionKey:     []byte(key),
+		SigningKey:     []byte(signingKey),
+		UpdateKey:      updateKey,
 	}, nil
 }
 
@@ -228,4 +248,8 @@ func (c *Config) DBPath() string { return filepath.Join(c.DataDir, "phleet.db") 
 func (c *Config) BinDir() string { return filepath.Join(c.DataDir, "bin") }
 func (c *Config) CloudflaredConfig() string {
 	return filepath.Join(c.DataDir, "cloudflare.json")
+}
+
+func (c *Config) EdgeConfig() string {
+	return filepath.Join(c.DataDir, "edge.json")
 }

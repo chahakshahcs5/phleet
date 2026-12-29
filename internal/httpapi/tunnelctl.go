@@ -18,6 +18,7 @@ import (
 
 	"phleet/internal/cloudflare"
 	"phleet/internal/config"
+	"phleet/internal/edge"
 )
 
 const tunnelServiceName = "cloudflared"
@@ -58,10 +59,20 @@ func newTunnelManager(cfg *config.Config, log *slog.Logger) *tunnelManager {
 	return &tunnelManager{cfg: cfg, log: log, restartDelay: 2 * time.Second}
 }
 
-// Run is called once by the control plane. If the Windows service exists, the
-// Service Control Manager owns the connector. Otherwise a saved tunnel token
-// starts a supervised child process so a fresh install still comes online.
+func (m *tunnelManager) isDirectMode() bool {
+	ec, err := edge.LoadConfig(m.cfg.EdgeConfig())
+	return err == nil && ec.ResolvedMode() == edge.ModeDirect
+}
+
+// Run is called once by the control plane. In direct mode (e.g. Caddy on a VPS)
+// no tunnel connector is started. If the Windows service exists, the Service
+// Control Manager owns cloudflared. Otherwise a saved tunnel token starts a
+// supervised child process so a fresh install still comes online.
 func (m *tunnelManager) Run(ctx context.Context) {
+	if m.isDirectMode() {
+		m.log.Info("edge mode is direct; skipping cloudflared connector")
+		return
+	}
 	if runtime.GOOS == "windows" {
 		if _, err := queryWindowsService(tunnelServiceName); err == nil {
 			return
@@ -82,6 +93,15 @@ func (m *tunnelManager) Run(ctx context.Context) {
 }
 
 func (m *tunnelManager) Status() tunnelStatus {
+	if ec, err := edge.LoadConfig(m.cfg.EdgeConfig()); err == nil && ec.ResolvedMode() == edge.ModeDirect {
+		return tunnelStatus{
+			Configured: true,
+			PublicURL:  ec.ResolvedPublicURL(),
+			TunnelName: ec.ResolvedPanelHost(),
+			Mode:       "direct",
+			Running:    true,
+		}
+	}
 	st := tunnelStatus{
 		PublicURL: m.cfg.PublicURL,
 		LogPath:   filepath.Join(m.cfg.DataDir, "cloudflared.log"),
@@ -134,6 +154,9 @@ func (m *tunnelManager) Status() tunnelStatus {
 }
 
 func (m *tunnelManager) Action(action string) (tunnelStatus, error) {
+	if m.isDirectMode() {
+		return m.Status(), errors.New("edge mode is direct; manage Caddy/TLS directly on the host")
+	}
 	switch action {
 	case "start", "stop", "restart":
 	default:

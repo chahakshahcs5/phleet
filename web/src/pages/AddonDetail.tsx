@@ -109,6 +109,7 @@ export default function AddonDetail() {
   const servers = useQuery({ queryKey: ['servers'], queryFn: api.servers, refetchInterval: 15000 })
   const [standbyServer, setStandbyServer] = useState('')
   const [autoPolicy, setAutoPolicy] = useState({ enabled: false, after: 120, lag: 30000 })
+  const [exposure, setExposure] = useState({ publicExposed: false, allowlist: '' })
 
   const addon = query.data?.addon
   const placement = addon?.placements.find((p) => p.role === 'primary' || p.role === '') ?? addon?.placements[0]
@@ -126,6 +127,10 @@ export default function AddonDetail() {
       enabled: addon.autoFailover,
       after: addon.failoverAfterSec,
       lag: addon.maxLagMs,
+    })
+    setExposure({
+      publicExposed: !!addon.publicExposed,
+      allowlist: addon.publicIpAllowlist ?? '',
     })
     // Only reset when the addon changes, not on every poll.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -176,6 +181,17 @@ export default function AddonDetail() {
         autoFailover: autoPolicy.enabled,
         failoverAfterSec: autoPolicy.after,
         maxLagMs: autoPolicy.lag,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['addon', id] })
+      qc.invalidateQueries({ queryKey: ['addons'] })
+    },
+  })
+  const saveExposure = useMutation({
+    mutationFn: () =>
+      api.updateAddonPolicy(id, {
+        publicExposed: exposure.publicExposed,
+        publicIpAllowlist: exposure.allowlist.trim(),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['addon', id] })
@@ -376,13 +392,25 @@ export default function AddonDetail() {
               <div className="mt-4 divide-y divide-zinc-800/60">
                 <KeyValue label="Phone">{placement?.serverName || addon.pinnedServer || '—'}</KeyValue>
                 <KeyValue label="Protocol port">{addon.embedded ? '—' : addon.port}</KeyValue>
-                <KeyValue label="Bridge on this PC">
+                <KeyValue label="Bridge on host">
                   {addon.bridgePort
                     ? addon.bridgeActive
-                      ? `127.0.0.1:${addon.bridgePort}`
+                      ? addon.publicExposed
+                        ? `0.0.0.0:${addon.bridgePort}`
+                        : `127.0.0.1:${addon.bridgePort}`
                       : `port ${addon.bridgePort} (starting…)`
                     : '—'}
                 </KeyValue>
+                {addon.hostname ? (
+                  <KeyValue label="Hostname">
+                    <span className="font-mono text-[10px]">{addon.hostname}</span>
+                  </KeyValue>
+                ) : null}
+                {addon.publicEndpoint ? (
+                  <KeyValue label="Public TCP endpoint">
+                    <span className="font-mono text-[10px] text-amber-300">{addon.publicEndpoint}</span>
+                  </KeyValue>
+                ) : null}
                 <KeyValue label="Data directory">
                   <span className="font-mono text-[10px]">{addon.dataDir || '—'}</span>
                 </KeyValue>
@@ -426,6 +454,48 @@ export default function AddonDetail() {
                 ) : null}
               </div>
             </Card>
+
+            {!addon.embedded && !addon.service && addon.kind !== 'objectstore' && addon.bridgePort ? (
+              <Card className="p-4 lg:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className={label}>Public TCP exposure</div>
+                  <Badge tone={addon.publicExposed ? 'warn' : 'neutral'}>
+                    {addon.publicExposed ? `exposed on :${addon.bridgePort}` : 'private (loopback only)'}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-[10px] text-zinc-500">
+                  Off by default. Enabling binds <span className="font-mono">0.0.0.0:{addon.bridgePort}</span> on the
+                  control-plane host so clients can connect to{' '}
+                  <span className="font-mono">{addon.hostname || '<host>'}:{addon.bridgePort}</span>. Restrict with
+                  IP/CIDR allowlist entries when possible.
+                </p>
+                <div className="mt-3 flex flex-wrap items-end gap-3">
+                  <label className="flex items-center gap-2 text-xs text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={exposure.publicExposed}
+                      onChange={(e) => setExposure((s) => ({ ...s, publicExposed: e.target.checked }))}
+                    />
+                    Expose TCP port publicly
+                  </label>
+                  <div className="min-w-[240px] flex-1">
+                    <div className="mb-1 text-[10px] text-zinc-500">Allowed IPs / CIDRs (optional, comma-separated)</div>
+                    <input
+                      className={input}
+                      placeholder="e.g. 203.0.113.10, 10.0.0.0/8"
+                      value={exposure.allowlist}
+                      onChange={(e) => setExposure((s) => ({ ...s, allowlist: e.target.value }))}
+                    />
+                  </div>
+                  <Button size="sm" onClick={() => saveExposure.mutate()} disabled={saveExposure.isPending}>
+                    <Save size={12} /> Save exposure
+                  </Button>
+                </div>
+                {saveExposure.isError ? (
+                  <p className="mt-2 text-[10px] text-red-400">{String(saveExposure.error)}</p>
+                ) : null}
+              </Card>
+            ) : null}
 
             <Card className="p-4 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">

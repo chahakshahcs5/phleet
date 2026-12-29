@@ -417,6 +417,19 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   auth       TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS port_forwards (
+  id           TEXT PRIMARY KEY,
+  project_id   TEXT NOT NULL,
+  name         TEXT NOT NULL DEFAULT '',
+  protocol     TEXT NOT NULL DEFAULT 'tcp',
+  public_port  INTEGER NOT NULL UNIQUE,
+  target_port  INTEGER NOT NULL DEFAULT 0,
+  enabled      INTEGER NOT NULL DEFAULT 1,
+  ip_allowlist TEXT NOT NULL DEFAULT '',
+  created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_port_forwards_project ON port_forwards(project_id);
 `
 
 func Open(path string) (*Store, error) {
@@ -518,6 +531,10 @@ func Open(path string) (*Store, error) {
 		{"addons", "mirror_server_id", "TEXT NOT NULL DEFAULT ''"},
 		{"addons", "mirror_status", "TEXT NOT NULL DEFAULT ''"},
 		{"addons", "mirror_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"projects", "owner", "TEXT NOT NULL DEFAULT ''"},
+		{"addons", "owner", "TEXT NOT NULL DEFAULT ''"},
+		{"addons", "public_exposed", "INTEGER NOT NULL DEFAULT 0"},
+		{"addons", "public_ip_allowlist", "TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, m := range migrations {
 		if err := ensureColumn(db, m.table, m.column, m.decl); err != nil {

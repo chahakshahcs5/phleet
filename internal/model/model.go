@@ -98,6 +98,7 @@ type Project struct {
 	StaticDir        string `json:"staticDir,omitempty"`
 	Hostname         string `json:"hostname"`
 	CustomHostname   string `json:"customHostname,omitempty"`
+	Owner            string `json:"owner,omitempty"`
 	Selector         string `json:"selector"`
 	Replicas         int    `json:"replicas"`
 	PinnedServer     string `json:"pinnedServer"`
@@ -165,9 +166,12 @@ type Addon struct {
 	OwnerProjectID   string `json:"ownerProjectId,omitempty"`
 	PinnedServer     string `json:"pinnedServer"`
 	Port             int    `json:"port"`
-	BridgePort       int    `json:"bridgePort,omitempty"`
-	Hostname         string `json:"hostname,omitempty"`
-	Epoch            int    `json:"epoch"`
+	BridgePort        int    `json:"bridgePort,omitempty"`
+	PublicExposed     bool   `json:"publicExposed,omitempty"`
+	PublicIPAllowlist string `json:"publicIpAllowlist,omitempty"`
+	Hostname          string `json:"hostname,omitempty"`
+	Owner             string `json:"owner,omitempty"`
+	Epoch             int    `json:"epoch"`
 	DataDir          string `json:"dataDir,omitempty"`
 	SizeLimitMB      int    `json:"sizeLimitMB,omitempty"`
 	QuotaMode        string `json:"quotaMode,omitempty"`
@@ -448,6 +452,21 @@ type OIDCConfig struct {
 	ClientSecret string `json:"clientSecret,omitempty"`
 	RedirectURL  string `json:"redirectUrl,omitempty"`
 	DefaultRole  string `json:"defaultRole"`
+}
+
+// PortForward exposes a project's TCP (or UDP in Phase 4) port on the control
+// plane host (e.g. a VPS running phleetd directly) over the outbound agent
+// tunnel.
+type PortForward struct {
+	ID          string `json:"id"`
+	ProjectID   string `json:"projectId"`
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"`
+	PublicPort  int    `json:"publicPort"`
+	TargetPort  int    `json:"targetPort"`
+	Enabled     bool   `json:"enabled"`
+	IPAllowlist string `json:"ipAllowlist,omitempty"`
+	CreatedAt   int64  `json:"createdAt"`
 }
 
 // Template is a curated one-click starter recipe for creating a project.
