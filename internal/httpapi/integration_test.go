@@ -1723,8 +1723,9 @@ func TestStackLifecycleAPI(t *testing.T) {
 func TestDeployFailureIncludesErrorAndRecordsEvent(t *testing.T) {
 	h := newHarness(t)
 	_ = dialAgent(t, h, "phone-hot")
+	// 78°C across SoC thermal zones must be allowed; only >= 90°C blocks deploys.
 	if err := h.store.InsertMetrics("phone-hot", model.Metrics{
-		TempC: 75, BatteryPct: 80, Charging: true, At: time.Now().Unix(),
+		TempC: 78, BatteryPct: 80, Charging: true, At: time.Now().Unix(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1755,10 +1756,27 @@ func TestDeployFailureIncludesErrorAndRecordsEvent(t *testing.T) {
 		Skipped []string `json:"skipped"`
 	}
 	if code := h.do(t, http.MethodPost, "/api/projects/"+p.ID+"/deploy", nil, &resp); code != 202 {
+		t.Fatalf("deploy at 78C status %d, want 202", code)
+	}
+	if len(resp.Deployments) != 1 || resp.Deployments[0].Status == "failed" || resp.Deployments[0].ID == "" {
+		t.Fatalf("deploy at 78C should have been accepted: %+v", resp.Deployments)
+	}
+	if err := h.store.FinishDeployment(resp.Deployments[0].ID, "failed", "", "cleanup"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Raise temperature above the deploy limit so both single and stack deploys fail.
+	if err := h.store.InsertMetrics("phone-hot", model.Metrics{
+		TempC: 95, BatteryPct: 80, Charging: true, At: time.Now().Unix() + 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resp.Deployments = nil
+	if code := h.do(t, http.MethodPost, "/api/projects/"+p.ID+"/deploy", nil, &resp); code != 202 {
 		t.Fatalf("deploy status %d, want 202", code)
 	}
 	if len(resp.Deployments) != 1 || resp.Deployments[0].ID != "" || resp.Deployments[0].Port != 0 ||
-		resp.Deployments[0].Status != "failed" || !strings.Contains(resp.Deployments[0].Error, "75°C") {
+		resp.Deployments[0].Status != "failed" || !strings.Contains(resp.Deployments[0].Error, "95°C") {
 		t.Fatalf("unexpected deploy result: %+v", resp.Deployments)
 	}
 
@@ -1787,7 +1805,7 @@ func TestDeployFailureIncludesErrorAndRecordsEvent(t *testing.T) {
 		t.Fatalf("stack deploy status %d, want 202", code)
 	}
 	if len(resp.Deployments) != 1 || resp.Deployments[0].ID != "" || resp.Deployments[0].Port != 0 ||
-		resp.Deployments[0].Status != "failed" || !strings.Contains(resp.Deployments[0].Error, "75°C") {
+		resp.Deployments[0].Status != "failed" || !strings.Contains(resp.Deployments[0].Error, "95°C") {
 		t.Fatalf("unexpected stack deploy result: %+v", resp.Deployments)
 	}
 
@@ -1799,10 +1817,10 @@ func TestDeployFailureIncludesErrorAndRecordsEvent(t *testing.T) {
 	}
 	foundProject, foundChild := false, false
 	for _, ev := range evResp.Events {
-		if ev.Target == p.ID && strings.Contains(ev.Detail, "75°C") {
+		if ev.Target == p.ID && strings.Contains(ev.Detail, "95°C") {
 			foundProject = true
 		}
-		if ev.Target == child.ID && strings.Contains(ev.Detail, "75°C") {
+		if ev.Target == child.ID && strings.Contains(ev.Detail, "95°C") {
 			foundChild = true
 		}
 	}

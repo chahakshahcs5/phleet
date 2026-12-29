@@ -317,7 +317,7 @@ SQLite files and other runtime state under `PHLEET_DATA_DIR`. It survives deploy
 restarts and phone reboots, and is visible in **Server → Files**. Secret files live next to it under
 `~/apps/<slug>/shared/secrets` and are exposed as `PHLEET_SECRETS_DIR`.
 
-Deploys are refused when the target phone is at 70 °C or hotter, or below 10 % battery while not
+Deploys are refused when the target phone is at 90 °C or hotter, or below 10 % battery while not
 charging. This keeps a hot or nearly empty phone from starting a build it cannot finish.
 
 Deleting a project stops its process but keeps `~/apps/<slug>` on the phone, including

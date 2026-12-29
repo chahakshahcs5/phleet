@@ -751,13 +751,17 @@ func (s *Server) buildDeployRequest(p model.Project, pl model.Placement, ref, de
 	return req, nil
 }
 
+const deployMaxTempC = 90
+
 // phoneCanDeploy refuses builds that would overheat or drain the phone.
+// m.TempC is the hottest thermal zone across the SoC, so CPU/GPU sensors
+// briefly reaching 70–85°C under load should not block a deploy.
 func (s *Server) phoneCanDeploy(serverID string) error {
 	m, err := s.st.LatestMetrics(serverID)
 	if err != nil {
 		return nil
 	}
-	if m.TempC >= 70 {
+	if m.TempC >= deployMaxTempC {
 		return fmt.Errorf("phone is at %.0f°C; let it cool before deploying", m.TempC)
 	}
 	if m.BatteryPct >= 0 && m.BatteryPct < 10 && !m.Charging {
