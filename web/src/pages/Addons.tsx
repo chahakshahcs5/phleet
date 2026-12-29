@@ -4,7 +4,9 @@ import {
   BarChart3,
   Bell,
   Boxes,
+  Check,
   Cloud,
+  Copy,
   Cpu,
   Database,
   FileText,
@@ -126,6 +128,19 @@ function installedCount(engine: EngineInfo, servers: ServerType[]): { count: num
 function AddonCard({ addon }: { addon: Addon }) {
   const placement = addon.placements.find((p) => p.role === 'primary' || p.role === '') ?? addon.placements[0]
   const backup = addon.backups?.[0]
+  const [copied, setCopied] = useState(false)
+  const publicHost = addon.publicEndpoint
+    ? addon.publicEndpoint
+    : addon.s3Endpoint
+      ? addon.s3Endpoint.replace(/^https?:\/\//, '')
+      : ''
+  const copyPublic = () => {
+    if (!publicHost) return
+    navigator.clipboard?.writeText(publicHost).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    })
+  }
   return (
     <Card className="group flex flex-col p-4">
       <div className="flex items-start justify-between gap-3">
@@ -139,9 +154,25 @@ function AddonCard({ addon }: { addon: Addon }) {
               {addon.engineName || addon.engine}
             </Badge>
           </div>
-          <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
-            {addon.s3Endpoint ? addon.s3Endpoint.replace(/^https?:\/\//, '') : addon.embedded ? 'file' : `port ${addon.port}`}
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[10px] text-zinc-500">
+            <span className="truncate" title={publicHost || (addon.embedded ? 'file' : `port ${addon.port}`)}>
+              {publicHost || (addon.embedded ? 'file' : `port ${addon.port}`)}
+            </span>
+            {publicHost ? (
+              <button
+                type="button"
+                onClick={copyPublic}
+                className="shrink-0 text-zinc-500 hover:text-zinc-200"
+                title={`Copy ${publicHost}`}
+                aria-label="Copy endpoint"
+              >
+                {copied ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
+              </button>
+            ) : null}
           </div>
+          {publicHost && !addon.embedded ? (
+            <div className="mt-0.5 font-mono text-[10px] text-zinc-600">port {addon.port}</div>
+          ) : null}
         </div>
         <DeployBadge status={addon.status} />
       </div>
