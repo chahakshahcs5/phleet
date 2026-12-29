@@ -62,6 +62,25 @@ func TestWriteSecrets(t *testing.T) {
 	}
 }
 
+func TestIsZombieStat(t *testing.T) {
+	cases := []struct {
+		stat string
+		want bool
+	}{
+		{"5609 (postgres) Z 5560 5609 5609 0 -1 4194304", true},
+		{"5610 (my (proc) name) X 1 1 1 0 -1 0", true},
+		{"5611 (postgres) x 1 1 1 0 -1 0", true},
+		{"5612 (postgres) S 5560 5612 5612 0 -1 4194304", false},
+		{"5613 (node (v20)) R 1 1 1 0 -1 0", false},
+		{"invalid", false},
+	}
+	for _, tc := range cases {
+		if got := isZombieStat(tc.stat); got != tc.want {
+			t.Fatalf("isZombieStat(%q) = %v, want %v", tc.stat, got, tc.want)
+		}
+	}
+}
+
 func TestAppEnvWorkerHasNoPort(t *testing.T) {
 	t.Setenv("PORT", "9999")
 	t.Setenv("HOST", "0.0.0.0")

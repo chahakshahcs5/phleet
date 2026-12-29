@@ -165,7 +165,28 @@ func processAlive(pid int) bool {
 		return false
 	}
 	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	if err != nil && !errors.Is(err, syscall.EPERM) {
+		return false
+	}
+	return !processZombie(pid)
+}
+
+func processZombie(pid int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return false
+	}
+	return isZombieStat(string(b))
+}
+
+func isZombieStat(stat string) bool {
+	// comm may contain spaces or parentheses, so parse after the last ')'.
+	i := strings.LastIndexByte(stat, ')')
+	if i < 0 || i+2 >= len(stat) {
+		return false
+	}
+	state := stat[i+2]
+	return state == 'Z' || state == 'X' || state == 'x'
 }
 
 // processMatchesDir reports whether pid belongs to this user and was started
@@ -173,7 +194,7 @@ func processAlive(pid int) bool {
 // Android denies /proc/net/tcp to apps, so cwd and cmdline are the portable
 // way to attribute a process to a supervised app.
 func processMatchesDir(pid int, dir string) bool {
-	if pid <= 0 || pid == os.Getpid() || dir == "" || !sameUser(pid) {
+	if pid <= 0 || pid == os.Getpid() || dir == "" || !sameUser(pid) || processZombie(pid) {
 		return false
 	}
 	if link, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid)); err == nil {
