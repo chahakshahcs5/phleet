@@ -5,10 +5,14 @@ phones running Termux into a small private cloud: deploy projects to them, run d
 next to those projects, and manage the whole fleet from one panel.
 
 ```
+# Legacy Cloudflare Tunnel mode:
 Internet ──▶ Cloudflare ──▶ cloudflared (Windows) ──▶ phleetd ──▶ phleet-agent (Termux) ──▶ your apps
+
+# Direct edge mode (multi-domain, TCP/UDP via standalone tunnel-gate):
+Internet ──▶ VPS (Caddy + tunnel-gate) ──▶ tunnel-client ──▶ phleetd ──▶ phleet-agent (Termux) ──▶ your apps
 ```
 
-Phones **never accept inbound connections**. Each agent dials out over TLS to the control plane, and every dashboard action, terminal keystroke, deploy log and HTTP request travels back over that connection. Cloudflare Tunnel publishes the panel and your projects without opening a single port.
+Phones **never accept inbound connections**. Each agent dials out over TLS to the control plane, and every dashboard action, terminal keystroke, deploy log and HTTP request travels back over that connection. Either Cloudflare Tunnel or direct edge mode with [tunnel-gate](https://github.com/chahakshahcs5/tunnel-gate) (see [docs/direct-edge-and-tunnel-gate.md](docs/direct-edge-and-tunnel-gate.md)) publishes the panel and your projects without opening a single home port.
 
 ## Why phleet
 
@@ -64,7 +68,7 @@ standbys all work.
 | Domains | Optional custom hostname per project/service; point a proxied CNAME at the tunnel and set it under Project → Settings |
 | Alerts | Offline, temperature, battery, disk, crash-loop, failed-deploy, uptime and database alerts; thresholds, ack, history, Telegram, webhook, ntfy, Gotify, Discord, Slack and email notifications; quiet hours and maintenance windows |
 | Audit log | Cursor-paginated events (25–200 per page), action filter, search across action/target/detail, live refresh |
-| Edge | `phleet setup-cloudflare` creates the tunnel, wildcard DNS, ingress and the Windows service; config reloads every 15 s; custom-domain CNAMEs can be created from the project settings |
+| Edge | Legacy `phleet setup-cloudflare` (tunnel, wildcard DNS, `cloudflared` service), **or** direct edge mode (`edge.json`, `mode: "direct"`) behind Caddy / [tunnel-gate](https://github.com/chahakshahcs5/tunnel-gate) for multi-domain HTTPS, owner-scoped subdomains, and opt-in public TCP exposure; config reloads every 15 s |
 | Security | Signed session cookies, constant-time token checks, agent bearer auth, host-header guard, path sandbox with symlink resolution, panel cookies stripped from app traffic |
 
 ## Requirements
@@ -817,6 +821,7 @@ internal/engines     shared addon + service catalogue (commands, env, backups)
 internal/cron        cron parser shared by the panel and the agent
 internal/secrets     AES-GCM for project env and addon credentials
 internal/cloudflare  API client + persisted tunnel config
+internal/edge        Provider-agnostic edge config (direct / cloudflare)
 internal/webui       embedded React build
 web/                 React + Vite + Tailwind UI
 scripts/             build, Termux bootstrap, Linux e2e, portable DB test harness

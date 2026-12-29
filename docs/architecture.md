@@ -433,6 +433,10 @@ Notifications are best-effort and never block evaluation.
   multipart for larger objects. MinIO's community binaries were retired in 2025, so the engine runs `rclone serve s3`
   over a normal directory.
 
+### 8.1 Direct edge mode and `tunnel-gate`
+
+phleet also supports provider-agnostic **direct edge mode** via `<dataDir>/edge.json` (`"mode": "direct"`), removing Cloudflare's 100 MB body cap, idle timeout, and HTTP-only proxy restriction. In production multi-app setups, phleet registers as a client on the standalone **[tunnel-gate](https://github.com/chahakshahcs5/tunnel-gate)** gateway (`Caddy` + `tunnel-gate` on a public VPS), gaining multi-domain TLS, owner-scoped single-level subdomains (`<owner>-<slug>`, `svc-`, `s3-`, `db-`), `CF-Connecting-IP` spoofing protection (`trustCfIp: false`), loopback-only `/internal/tls/ask`, opt-in public addon TCP exposure (`publicExposed` + `publicIpAllowlist`), and project TCP port forwards (`/api/projects/{id}/ports`). See [direct-edge-and-tunnel-gate.md](direct-edge-and-tunnel-gate.md) for the full topology and configuration details.
+
 ## 9. Security model
 
 | Boundary | Control |
