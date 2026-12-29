@@ -21,9 +21,11 @@ func viewerWriteAllowed(p string) bool {
 	return false
 }
 
-// Deployers can drive a project's lifecycle but cannot read credentials,
-// source, backups, files or change project configuration.
+// Deployers can drive a project's lifecycle and upload source bundles, but
+// cannot read credentials, source, backups, files or change project
+// configuration.
 var deployerWrites = []*regexp.Regexp{
+	regexp.MustCompile(`^/projects/[^/]+/source$`),
 	regexp.MustCompile(`^/projects/[^/]+/deploy$`),
 	regexp.MustCompile(`^/projects/[^/]+/restart$`),
 	regexp.MustCompile(`^/projects/[^/]+/stop$`),

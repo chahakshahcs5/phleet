@@ -444,6 +444,12 @@ func TestDeployerAPITokenCanDeployButNotAdminister(t *testing.T) {
 	if code := call(http.MethodPost, "/api/projects/p-ci/deploy"); code == http.StatusForbidden || code == http.StatusUnauthorized {
 		t.Fatalf("deployer deploy was refused: %d", code)
 	}
+	if code := call(http.MethodPost, "/api/projects/p-ci/source"); code == http.StatusForbidden || code == http.StatusUnauthorized {
+		t.Fatalf("deployer source upload was refused: %d", code)
+	}
+	if code := call(http.MethodGet, "/api/projects/p-ci/source"); code != http.StatusForbidden && code != http.StatusUnauthorized {
+		t.Fatalf("deployer read source = %d", code)
+	}
 	if code := call(http.MethodGet, "/api/users"); code != http.StatusForbidden {
 		t.Fatalf("deployer read users = %d", code)
 	}
