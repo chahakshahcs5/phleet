@@ -479,7 +479,7 @@ export interface NotifyConfig {
 }
 
 export interface DeployResult {
-  deployments: { id: string; serverId: string; port: number; status: string }[]
+  deployments: { id: string; serverId: string; port: number; status: string; error?: string }[]
   skipped: string[]
 }
 

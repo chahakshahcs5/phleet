@@ -787,7 +787,7 @@ func (s *Server) startDeployment(p model.Project, pl model.Placement, ref string
 		return model.Deployment{}, err
 	}
 	if err := s.st.CreateDeployment(dep); err != nil {
-		return dep, err
+		return model.Deployment{}, err
 	}
 	return dep, s.sendDeployment(p, pl, dep, req)
 }
@@ -1860,6 +1860,13 @@ type deployResult struct {
 	ServerID string `json:"serverId"`
 	Port     int    `json:"port"`
 	Status   string `json:"status"`
+	Error    string `json:"error,omitempty"`
+}
+
+func (s *Server) recordDeployFailure(p model.Project, serverID, depID string, port int, err error) deployResult {
+	s.log.Warn("deploy failed", "project", p.Slug, "projectId", p.ID, "server", serverID, "err", err)
+	_ = s.st.AddEvent("scheduler", "deploy.failed", p.ID, err.Error())
+	return deployResult{ID: depID, ServerID: serverID, Port: port, Status: "failed", Error: err.Error()}
 }
 
 func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
@@ -1996,7 +2003,11 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
 				}
 				continue
 			}
-			results = append(results, result{ServerID: pl.ServerID, Status: "failed"})
+			port := 0
+			if dep.ID != "" {
+				port = pl.Port
+			}
+			results = append(results, s.recordDeployFailure(p, pl.ServerID, dep.ID, port, err))
 			continue
 		}
 		results = append(results, result{ID: dep.ID, ServerID: pl.ServerID, Port: pl.Port, Status: dep.Status})
@@ -2042,11 +2053,11 @@ func (s *Server) handleDeployStack(w http.ResponseWriter, p model.Project, ref s
 	for _, child := range children {
 		placements, err := s.ensurePlacements(child)
 		if err != nil {
-			results = append(results, deployResult{ServerID: child.PinnedServer, Status: "failed"})
+			results = append(results, s.recordDeployFailure(child, child.PinnedServer, "", 0, err))
 			continue
 		}
 		if len(placements) == 0 {
-			results = append(results, deployResult{ServerID: child.PinnedServer, Status: "failed"})
+			results = append(results, s.recordDeployFailure(child, child.PinnedServer, "", 0, errors.New("no eligible phone is online for this service")))
 			continue
 		}
 		for _, pl := range placements {
@@ -2065,7 +2076,11 @@ func (s *Server) handleDeployStack(w http.ResponseWriter, p model.Project, ref s
 					}
 					continue
 				}
-				results = append(results, deployResult{ServerID: pl.ServerID, Status: "failed"})
+				port := 0
+				if dep.ID != "" {
+					port = pl.Port
+				}
+				results = append(results, s.recordDeployFailure(child, pl.ServerID, dep.ID, port, err))
 				continue
 			}
 			results = append(results, deployResult{ID: dep.ID, ServerID: pl.ServerID, Port: pl.Port, Status: dep.Status})

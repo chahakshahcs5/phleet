@@ -1719,3 +1719,94 @@ func TestStackLifecycleAPI(t *testing.T) {
 		t.Fatalf("child service survived stack deletion: status %d", code)
 	}
 }
+
+func TestDeployFailureIncludesErrorAndRecordsEvent(t *testing.T) {
+	h := newHarness(t)
+	_ = dialAgent(t, h, "phone-hot")
+	if err := h.store.InsertMetrics("phone-hot", model.Metrics{
+		TempC: 75, BatteryPct: 80, Charging: true, At: time.Now().Unix(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Single project deploy.
+	p := model.Project{
+		ID: "p-hot", Name: "Hot App", Slug: "hot-app", Kind: "app", Replicas: 1,
+		PinnedServer: "phone-hot", SourceType: "git", Repo: "https://example.com/app.git",
+		Branch: "main", StartCmd: "node server.js",
+	}
+	if err := h.store.CreateProject(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.UpsertPlacement(model.Placement{
+		ProjectID: p.ID, ServerID: "phone-hot", Port: 4100, Status: "running", Desired: "running",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var resp struct {
+		Deployments []struct {
+			ID       string `json:"id"`
+			ServerID string `json:"serverId"`
+			Port     int    `json:"port"`
+			Status   string `json:"status"`
+			Error    string `json:"error"`
+		} `json:"deployments"`
+		Skipped []string `json:"skipped"`
+	}
+	if code := h.do(t, http.MethodPost, "/api/projects/"+p.ID+"/deploy", nil, &resp); code != 202 {
+		t.Fatalf("deploy status %d, want 202", code)
+	}
+	if len(resp.Deployments) != 1 || resp.Deployments[0].ID != "" || resp.Deployments[0].Port != 0 ||
+		resp.Deployments[0].Status != "failed" || !strings.Contains(resp.Deployments[0].Error, "75°C") {
+		t.Fatalf("unexpected deploy result: %+v", resp.Deployments)
+	}
+
+	// Stack deploy.
+	stack := model.Project{
+		ID: "s-hot", Name: "Hot Stack", Slug: "hot-stack", Kind: "stack", Replicas: 1,
+	}
+	child := model.Project{
+		ID: "s-hot-api", ParentID: stack.ID, Name: "API", Slug: "hot-stack-api", Kind: "app", Replicas: 1,
+		PinnedServer: "phone-hot", SourceType: "git", Repo: "https://example.com/app.git",
+		Branch: "main", StartCmd: "node server.js",
+	}
+	for _, proj := range []model.Project{stack, child} {
+		if err := h.store.CreateProject(proj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.store.UpsertPlacement(model.Placement{
+		ProjectID: child.ID, ServerID: "phone-hot", Port: 4101, Status: "running", Desired: "running",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	resp.Deployments = nil
+	if code := h.do(t, http.MethodPost, "/api/projects/"+stack.ID+"/deploy", nil, &resp); code != 202 {
+		t.Fatalf("stack deploy status %d, want 202", code)
+	}
+	if len(resp.Deployments) != 1 || resp.Deployments[0].ID != "" || resp.Deployments[0].Port != 0 ||
+		resp.Deployments[0].Status != "failed" || !strings.Contains(resp.Deployments[0].Error, "75°C") {
+		t.Fatalf("unexpected stack deploy result: %+v", resp.Deployments)
+	}
+
+	var evResp struct {
+		Events []model.Event `json:"events"`
+	}
+	if code := h.do(t, http.MethodGet, "/api/events?limit=20&action=deploy.failed", nil, &evResp); code != 200 {
+		t.Fatalf("events status %d", code)
+	}
+	foundProject, foundChild := false, false
+	for _, ev := range evResp.Events {
+		if ev.Target == p.ID && strings.Contains(ev.Detail, "75°C") {
+			foundProject = true
+		}
+		if ev.Target == child.ID && strings.Contains(ev.Detail, "75°C") {
+			foundChild = true
+		}
+	}
+	if !foundProject || !foundChild {
+		t.Fatalf("expected deploy.failed events for %s and %s, got %+v", p.ID, child.ID, evResp.Events)
+	}
+}
