@@ -64,6 +64,7 @@ type Server struct {
 
 	bridges      *tcpBridge
 	portForwards *portForwardManager
+	tunnelSyncMu sync.Mutex
 
 	reconcileCh chan struct{}
 	reqLogCh    chan model.RequestLog

@@ -67,6 +67,56 @@ func TestProxyTCP(t *testing.T) {
 	}
 }
 
+func TestProxyUDP(t *testing.T) {
+	pc, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	port := pc.LocalAddr().(*net.UDPAddr).Port
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, addr, err := pc.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			_, _ = pc.WriteToUDP(append([]byte("udp:"), buf[:n]...), addr)
+		}
+	}()
+
+	a, b := net.Pipe()
+	cpSess, err := yamux.Client(a, Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cpSess.Close()
+	agentSess, err := yamux.Server(b, Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agentSess.Close()
+	go ServeStreams(agentSess, func(p int) bool { return p == port })
+
+	stream, err := ProxyUDP(cpSess, port)
+	if err != nil {
+		t.Fatalf("proxy udp: %v", err)
+	}
+	defer stream.Close()
+	_ = stream.SetDeadline(time.Now().Add(5 * time.Second))
+	if err := WritePacket(stream, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 2048)
+	n, err := ReadPacket(stream, buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(buf[:n]) != "udp:hello" {
+		t.Fatalf("unexpected udp echo %q", buf[:n])
+	}
+}
+
 func TestProxyWebSocket(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"*"}})

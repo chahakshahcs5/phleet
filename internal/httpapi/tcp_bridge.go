@@ -67,6 +67,7 @@ func (b *tcpBridge) syncAll() {
 	for _, id := range stale {
 		b.stop(id)
 	}
+	b.s.syncTunnelClient()
 }
 
 func (b *tcpBridge) wantPublic(a model.Addon) bool {
@@ -120,6 +121,7 @@ func (b *tcpBridge) start(a model.Addon) error {
 	b.mu.Unlock()
 	b.s.log.Info("addon bridge listening", "addon", a.Slug, "port", a.BridgePort, "public", wantPub)
 	go b.accept(l)
+	b.s.syncTunnelClient()
 	return nil
 }
 
@@ -136,6 +138,7 @@ func (b *tcpBridge) stop(addonID string) {
 			close(l.done)
 		}
 	}
+	b.s.syncTunnelClient()
 }
 
 func (b *tcpBridge) stopAll() {

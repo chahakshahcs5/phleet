@@ -66,8 +66,9 @@ func (c *idleConn) Write(p []byte) (int, error) {
 }
 
 type RequestHeader struct {
-	// Kind selects the stream mode: "" (HTTP), "tcp" (raw port forward) or
-	// "relay" (agent → control plane → another agent).
+	// Kind selects the stream mode: "" (HTTP), "tcp" (raw port forward),
+	// "udp" (length-prefixed datagram forward) or "relay" (agent → control
+	// plane → another agent).
 	Kind          string              `json:"kind,omitempty"`
 	AddonID       string              `json:"addonId,omitempty"`
 	Port          int                 `json:"port"`
@@ -127,6 +128,34 @@ func readFramed(r io.Reader, v any) error {
 // relay handler without duplicating the wire format.
 func ReadFrame(r io.Reader, v any) error  { return readFramed(r, v) }
 func WriteFrame(w io.Writer, v any) error { return writeFramed(w, v) }
+
+// WritePacket and ReadPacket frame raw UDP datagrams (2-byte big-endian length
+// prefix + payload) over a yamux stream.
+func WritePacket(w io.Writer, p []byte) error {
+	if len(p) > 65535 {
+		return errors.New("udp packet too large")
+	}
+	var lb [2]byte
+	binary.BigEndian.PutUint16(lb[:], uint16(len(p)))
+	if _, err := w.Write(lb[:]); err != nil {
+		return err
+	}
+	_, err := w.Write(p)
+	return err
+}
+
+func ReadPacket(r io.Reader, dst []byte) (int, error) {
+	var lb [2]byte
+	if _, err := io.ReadFull(r, lb[:]); err != nil {
+		return 0, err
+	}
+	n := int(binary.BigEndian.Uint16(lb[:]))
+	if n > len(dst) {
+		return 0, errors.New("udp buffer too small")
+	}
+	_, err := io.ReadFull(r, dst[:n])
+	return n, err
+}
 
 var hopHeaders = map[string]bool{
 	"connection":          true,
@@ -379,6 +408,12 @@ func ProxyTCP(sess *yamux.Session, port int, addonID, kind string) (*yamux.Strea
 	return stream, nil
 }
 
+// ProxyUDP opens a length-prefixed datagram stream to an agent-side loopback
+// UDP port. The returned stream has no deadline.
+func ProxyUDP(sess *yamux.Session, port int) (*yamux.Stream, error) {
+	return ProxyTCP(sess, port, "", "udp")
+}
+
 // OpenRelay opens a relay stream from an agent to the control plane. The
 // control plane validates the addon and connects it to whichever agent holds
 // the current primary, then answers with a 200 before bytes flow.
@@ -528,6 +563,9 @@ func handleStream(stream *yamux.Stream, allowedPort func(int) bool, files func(*
 	case "tcp":
 		handleTCPStream(stream, req)
 		return
+	case "udp":
+		handleUDPStream(stream, req)
+		return
 	}
 
 	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", req.Port), 5*time.Second)
@@ -609,6 +647,54 @@ func handleTCPStream(stream *yamux.Stream, req RequestHeader) {
 		return
 	}
 	Bridge(stream, conn)
+}
+
+// handleUDPStream bridges length-prefixed datagrams between a tunnel stream
+// and a loopback UDP port on the agent.
+func handleUDPStream(stream *yamux.Stream, req RequestHeader) {
+	_ = stream.SetDeadline(time.Time{})
+	conn, err := net.DialTimeout("udp", fmt.Sprintf("127.0.0.1:%d", req.Port), 5*time.Second)
+	if err != nil {
+		_ = writeFramed(stream, ResponseHeader{Status: 502, Error: "udp dial failed"})
+		return
+	}
+	defer conn.Close()
+	if err := writeFramed(stream, ResponseHeader{Status: 200, ContentLength: -1}); err != nil {
+		return
+	}
+	done := make(chan struct{}, 2)
+	go func() {
+		buf := make([]byte, 65535)
+		for {
+			_ = stream.SetReadDeadline(time.Now().Add(idleTimeout))
+			n, err := ReadPacket(stream, buf)
+			if err != nil {
+				break
+			}
+			if _, err := conn.Write(buf[:n]); err != nil {
+				break
+			}
+		}
+		done <- struct{}{}
+	}()
+	go func() {
+		buf := make([]byte, 65535)
+		for {
+			_ = conn.SetReadDeadline(time.Now().Add(idleTimeout))
+			n, err := conn.Read(buf)
+			if err != nil {
+				break
+			}
+			if err := WritePacket(stream, buf[:n]); err != nil {
+				break
+			}
+		}
+		done <- struct{}{}
+	}()
+	<-done
+	_ = conn.Close()
+	_ = stream.Close()
+	<-done
 }
 
 // handleUpgradeStream performs the HTTP/1.1 protocol switch with the app and
