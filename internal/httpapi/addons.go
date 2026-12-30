@@ -1020,7 +1020,7 @@ func (s *Server) deleteAddon(ctx context.Context, a model.Addon, purge bool) err
 		s.bridges.stop(a.ID)
 	}
 	if a.PublicPort > 0 {
-		s.releaseTunnelProtocols(addonPublicProto(a), a.PublicPort)
+		s.releaseUnusedAddonPort(a.ID, addonPublicProto(a), a.PublicPort)
 	}
 	s.stopAddonRelays(a)
 	// A standby lives on another phone; stop it too, not just the primary.
@@ -1362,6 +1362,7 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		PublicPort        *int    `json:"publicPort"`
 		PublicProto       *string `json:"publicProto"`
 		PublicTargetPort  *int    `json:"publicTargetPort"`
+		PublicBindIP      *string `json:"publicBindIp"`
 		PublicIPAllowlist *string `json:"publicIpAllowlist"`
 	}
 	if err := readJSON(r, &body, 1<<16); err != nil {
@@ -1396,6 +1397,24 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 	if body.PublicTargetPort != nil && (*body.PublicTargetPort < 0 || *body.PublicTargetPort > 65535) {
 		apiErr(w, 400, errors.New("target port must be between 1 and 65535 (or 0 for default)"))
 		return
+	}
+	bindIPChanged := false
+	if body.PublicBindIP != nil {
+		raw := strings.TrimSpace(*body.PublicBindIP)
+		ips, berr := parseAddonBindIPs(raw)
+		if berr != nil {
+			apiErr(w, 400, berr)
+			return
+		}
+		canon := ""
+		if len(ips) > 0 && ips[0] != "" {
+			canon = strings.Join(ips, ",")
+		}
+		if canon != a.PublicBindIP {
+			a.PublicBindIP = canon
+			bindIPChanged = true
+			bridgeChanged = true
+		}
 	}
 	oldProto := addonPublicProto(a)
 	newProto := oldProto
@@ -1438,7 +1457,7 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 				if want == 0 {
 					want = s.lookupPinnedPort(newProto, a.Slug, a.Name, a.Engine, a.ID)
 				}
-				leased, lerr := s.leaseTunnelProtocols(newProto, want)
+				leased, lerr := s.ensureAddonTunnelProtocols(a.ID, newProto, want, a.PublicBindIP)
 				if lerr != nil {
 					apiErr(w, http.StatusBadGateway, lerr)
 					return
@@ -1480,7 +1499,7 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 				}
 				var newlyLeased []string
 				for _, pr := range addonProtocols(newProto) {
-					if held[pr] {
+					if held[pr] || s.otherAddonHoldsPort(a.ID, pr, want, a.PublicBindIP) {
 						continue
 					}
 					if _, err := s.leaseTunnelPort(pr, want); err != nil {
@@ -1494,7 +1513,7 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 				}
 				leased = want
 			} else {
-				leased, lerr = s.leaseTunnelProtocols(newProto, want)
+				leased, lerr = s.ensureAddonTunnelProtocols(a.ID, newProto, want, a.PublicBindIP)
 			}
 			if lerr != nil {
 				apiErr(w, http.StatusBadGateway, lerr)
@@ -1513,7 +1532,7 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		if protoChanged {
 			bridgeChanged = true
 		}
-	} else if protoChanged || targetPortChanged {
+	} else if protoChanged || targetPortChanged || bindIPChanged {
 		a.PublicProto = newProto
 		bridgeChanged = true
 	}
@@ -1572,7 +1591,7 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		if releaseProto == "" {
 			releaseProto = "tcp"
 		}
-		// Avoid releasing a protocol that is still leased on the same port.
+		// Avoid releasing a protocol that is still leased on the same port by this or another addon.
 		for _, pr := range addonProtocols(releaseProto) {
 			stillHeld := false
 			if a.PublicExposed && a.PublicPort == releasePort {
@@ -1581,6 +1600,9 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 						stillHeld = true
 					}
 				}
+			}
+			if !stillHeld && s.otherAddonHoldsPort(a.ID, pr, releasePort, "") {
+				stillHeld = true
 			}
 			if !stillHeld {
 				s.releaseTunnelPort(pr, releasePort)

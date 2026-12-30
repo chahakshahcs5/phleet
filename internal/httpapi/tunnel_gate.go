@@ -129,6 +129,84 @@ func (s *Server) releaseTunnelProtocols(proto string, port int) {
 	}
 }
 
+func (s *Server) otherAddonHoldsPort(excludeID, proto string, port int, wantBindIP string) bool {
+	if port <= 0 {
+		return false
+	}
+	addons, err := s.st.ListAddons()
+	if err != nil {
+		return false
+	}
+	wantIPs, _ := parseAddonBindIPs(wantBindIP)
+	for _, other := range addons {
+		if other.ID == excludeID || !other.PublicExposed || addonPublicPort(other) != port {
+			continue
+		}
+		hasProto := false
+		for _, p := range addonProtocols(addonPublicProto(other)) {
+			if p == proto {
+				hasProto = true
+				break
+			}
+		}
+		if !hasProto {
+			continue
+		}
+		if wantBindIP == "" {
+			return true
+		}
+		otherIPs, _ := parseAddonBindIPs(other.PublicBindIP)
+		// Only allow sharing if BOTH sides explicitly specify non-overlapping bind IPs.
+		if len(otherIPs) > 0 && otherIPs[0] != "" && len(wantIPs) > 0 && wantIPs[0] != "" {
+			conflict := false
+			for _, a := range wantIPs {
+				for _, b := range otherIPs {
+					if a == b {
+						conflict = true
+						break
+					}
+				}
+			}
+			if !conflict {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Server) ensureAddonTunnelProtocols(addonID, proto string, wantPort int, bindIP string) (int, error) {
+	if wantPort > 0 {
+		protos := addonProtocols(proto)
+		var newlyLeased []string
+		for _, pr := range protos {
+			if s.otherAddonHoldsPort(addonID, pr, wantPort, bindIP) {
+				continue
+			}
+			if _, err := s.leaseTunnelPort(pr, wantPort); err != nil {
+				for _, prev := range newlyLeased {
+					s.releaseTunnelPort(prev, wantPort)
+				}
+				return 0, err
+			}
+			newlyLeased = append(newlyLeased, pr)
+		}
+		return wantPort, nil
+	}
+	return s.leaseTunnelProtocols(proto, wantPort)
+}
+
+func (s *Server) releaseUnusedAddonPort(addonID, proto string, port int) {
+	if port <= 0 {
+		return
+	}
+	for _, pr := range addonProtocols(proto) {
+		if !s.otherAddonHoldsPort(addonID, pr, port, "") {
+			s.releaseTunnelPort(pr, port)
+		}
+	}
+}
+
 func (s *Server) lookupPinnedPort(proto string, keys ...string) int {
 	if s == nil || s.cfg == nil || s.cfg.DataDir == "" {
 		return 0

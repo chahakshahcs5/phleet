@@ -170,6 +170,7 @@ type Addon struct {
 	PublicPort        int    `json:"publicPort,omitempty"`
 	PublicProto       string `json:"publicProto,omitempty"`
 	PublicTargetPort  int    `json:"publicTargetPort,omitempty"`
+	PublicBindIP      string `json:"publicBindIp,omitempty"`
 	PublicExposed     bool   `json:"publicExposed,omitempty"`
 	PublicIPAllowlist string `json:"publicIpAllowlist,omitempty"`
 	Hostname          string `json:"hostname,omitempty"`

@@ -7,7 +7,7 @@ import (
 	"phleet/internal/model"
 )
 
-const addonCols = `id,name,slug,engine,kind,owner_project_id,pinned_server,port,data_dir,size_limit_mb,replication_mode,status,last_error,env_enc,config_enc,service,app_id,version,created_at,updated_at,hostname,bridge_port,public_port,public_proto,public_target_port,epoch,auto_failover,failover_after_sec,max_lag_ms,lease_sec,lease_until,data_used_mb,usage_checked_at,owner,public_exposed,public_ip_allowlist`
+const addonCols = `id,name,slug,engine,kind,owner_project_id,pinned_server,port,data_dir,size_limit_mb,replication_mode,status,last_error,env_enc,config_enc,service,app_id,version,created_at,updated_at,hostname,bridge_port,public_port,public_proto,public_target_port,public_bind_ip,epoch,auto_failover,failover_after_sec,max_lag_ms,lease_sec,lease_until,data_used_mb,usage_checked_at,owner,public_exposed,public_ip_allowlist`
 
 func (s *Store) scanAddon(row interface{ Scan(...any) error }) (model.Addon, error) {
 	var a model.Addon
@@ -15,7 +15,7 @@ func (s *Store) scanAddon(row interface{ Scan(...any) error }) (model.Addon, err
 	err := row.Scan(&a.ID, &a.Name, &a.Slug, &a.Engine, &a.Kind, &a.OwnerProjectID,
 		&a.PinnedServer, &a.Port, &a.DataDir, &a.SizeLimitMB, &a.ReplicationMode,
 		&a.Status, &a.LastError, &a.EnvEnc, &a.ConfigEnc, &service, &a.AppID, &a.Version,
-		&a.CreatedAt, &a.UpdatedAt, &a.Hostname, &a.BridgePort, &a.PublicPort, &a.PublicProto, &a.PublicTargetPort, &a.Epoch,
+		&a.CreatedAt, &a.UpdatedAt, &a.Hostname, &a.BridgePort, &a.PublicPort, &a.PublicProto, &a.PublicTargetPort, &a.PublicBindIP, &a.Epoch,
 		&auto, &a.FailoverAfterSec, &a.MaxLagMS, &a.LeaseSec, &a.LeaseUntil,
 		&a.DataUsedMB, &a.UsageCheckedAt, &a.Owner, &pub, &a.PublicIPAllowlist)
 	a.AutoFailover = auto != 0
@@ -54,11 +54,11 @@ func (s *Store) CreateAddon(a model.Addon) error {
 		pub = 1
 	}
 	_, err := s.db.Exec(`INSERT INTO addons
-(id,name,slug,engine,kind,owner_project_id,pinned_server,port,data_dir,size_limit_mb,replication_mode,status,last_error,env_enc,config_enc,service,app_id,version,created_at,updated_at,hostname,bridge_port,public_port,public_proto,public_target_port,epoch,auto_failover,failover_after_sec,max_lag_ms,lease_sec,lease_until,owner,public_exposed,public_ip_allowlist)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+(id,name,slug,engine,kind,owner_project_id,pinned_server,port,data_dir,size_limit_mb,replication_mode,status,last_error,env_enc,config_enc,service,app_id,version,created_at,updated_at,hostname,bridge_port,public_port,public_proto,public_target_port,public_bind_ip,epoch,auto_failover,failover_after_sec,max_lag_ms,lease_sec,lease_until,owner,public_exposed,public_ip_allowlist)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.Name, a.Slug, a.Engine, a.Kind, a.OwnerProjectID, a.PinnedServer, a.Port,
 		a.DataDir, a.SizeLimitMB, a.ReplicationMode, a.Status, a.LastError, a.EnvEnc, a.ConfigEnc,
-		service, a.AppID, a.Version, a.CreatedAt, a.UpdatedAt, a.Hostname, a.BridgePort, a.PublicPort, a.PublicProto, a.PublicTargetPort, a.Epoch,
+		service, a.AppID, a.Version, a.CreatedAt, a.UpdatedAt, a.Hostname, a.BridgePort, a.PublicPort, a.PublicProto, a.PublicTargetPort, a.PublicBindIP, a.Epoch,
 		auto, a.FailoverAfterSec, a.MaxLagMS, a.LeaseSec, a.LeaseUntil, a.Owner, pub, a.PublicIPAllowlist)
 	return err
 }
@@ -72,10 +72,10 @@ func (s *Store) UpdateAddon(a model.Addon) error {
 		pub = 1
 	}
 	_, err := s.db.Exec(`UPDATE addons SET name=?, slug=?, port=?, data_dir=?, size_limit_mb=?,
-replication_mode=?, status=?, last_error=?, env_enc=?, pinned_server=?, hostname=?, bridge_port=?, public_port=?, public_proto=?, public_target_port=?, epoch=?,
+replication_mode=?, status=?, last_error=?, env_enc=?, pinned_server=?, hostname=?, bridge_port=?, public_port=?, public_proto=?, public_target_port=?, public_bind_ip=?, epoch=?,
 auto_failover=?, failover_after_sec=?, max_lag_ms=?, lease_sec=?, lease_until=?, owner=?, public_exposed=?, public_ip_allowlist=?, updated_at=? WHERE id=?`,
 		a.Name, a.Slug, a.Port, a.DataDir, a.SizeLimitMB, a.ReplicationMode, a.Status,
-		a.LastError, a.EnvEnc, a.PinnedServer, a.Hostname, a.BridgePort, a.PublicPort, a.PublicProto, a.PublicTargetPort, a.Epoch,
+		a.LastError, a.EnvEnc, a.PinnedServer, a.Hostname, a.BridgePort, a.PublicPort, a.PublicProto, a.PublicTargetPort, a.PublicBindIP, a.Epoch,
 		auto, a.FailoverAfterSec, a.MaxLagMS, a.LeaseSec, a.LeaseUntil, a.Owner, pub, a.PublicIPAllowlist, now(), a.ID)
 	return err
 }

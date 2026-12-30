@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"time"
 
 	"phleet/internal/engines"
@@ -17,14 +19,49 @@ const tunnelClientFile = "tunnel-client.json"
 
 type tunnelPortRoute struct {
 	PublicPort int    `json:"publicPort"`
+	BindIP     string `json:"bindIP,omitempty"`
 	Target     string `json:"target"`
+}
+
+type tunnelRouteKey struct {
+	port   int
+	bindIP string
+}
+
+func parseAddonBindIPs(raw string) ([]string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return []string{""}, nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(s, ",") {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		p = strings.TrimPrefix(strings.TrimSuffix(p, "]"), "[")
+		addr, err := netip.ParseAddr(p)
+		if err != nil {
+			return nil, fmt.Errorf("invalid publicBindIp %q", part)
+		}
+		canon := addr.Unmap().String()
+		if !seen[canon] {
+			seen[canon] = true
+			out = append(out, canon)
+		}
+	}
+	if len(out) == 0 {
+		return []string{""}, nil
+	}
+	return out, nil
 }
 
 // syncTunnelClient reconciles phleet's active TCP/UDP port routes into
 // <dataDir>/tunnel-client.json when that file exists. Unrelated fields
-// (server, appId, secret, http) are preserved verbatim, and the tcp/udp lists
-// mirror phleet's currently exposed addons (publicPort -> 127.0.0.1:bridgePort)
-// and enabled project port forwards.
+// (server, appId, secret, http, tls) are preserved verbatim, and the tcp/udp
+// lists mirror phleet's currently exposed addons (publicPort [+ optional bindIP]
+// -> 127.0.0.1:bridgePort) and enabled project port forwards.
 func (s *Server) syncTunnelClient() {
 	if s == nil || s.cfg == nil || s.cfg.DataDir == "" || s.st == nil {
 		return
@@ -46,8 +83,8 @@ func (s *Server) syncTunnelClient() {
 		return
 	}
 
-	tcpMap := map[int]string{}
-	udpMap := map[int]string{}
+	tcpMap := map[tunnelRouteKey]string{}
+	udpMap := map[tunnelRouteKey]string{}
 
 	if addons, err := s.st.ListAddons(); err == nil {
 		for _, a := range addons {
@@ -58,12 +95,19 @@ func (s *Server) syncTunnelClient() {
 			if a.PublicExposed || s.cfg.BridgeLAN {
 				pub := addonPublicPort(a)
 				tgt := fmt.Sprintf("127.0.0.1:%d", a.BridgePort)
-				for _, pr := range addonProtocols(addonPublicProto(a)) {
-					switch pr {
-					case "tcp":
-						tcpMap[pub] = tgt
-					case "udp":
-						udpMap[pub] = tgt
+				bindIPs, berr := parseAddonBindIPs(a.PublicBindIP)
+				if berr != nil {
+					bindIPs = []string{""}
+				}
+				for _, bip := range bindIPs {
+					key := tunnelRouteKey{port: pub, bindIP: bip}
+					for _, pr := range addonProtocols(addonPublicProto(a)) {
+						switch pr {
+						case "tcp":
+							tcpMap[key] = tgt
+						case "udp":
+							udpMap[key] = tgt
+						}
 					}
 				}
 			}
@@ -74,12 +118,13 @@ func (s *Server) syncTunnelClient() {
 			if !pf.Enabled || pf.PublicPort <= 0 {
 				continue
 			}
+			key := tunnelRouteKey{port: pf.PublicPort}
 			target := fmt.Sprintf("127.0.0.1:%d", pf.PublicPort)
 			switch pf.Protocol {
 			case "tcp":
-				tcpMap[pf.PublicPort] = target
+				tcpMap[key] = target
 			case "udp":
-				udpMap[pf.PublicPort] = target
+				udpMap[key] = target
 			}
 		}
 	}
@@ -135,28 +180,33 @@ func decodePortRoutes(v any) []tunnelPortRoute {
 	return out
 }
 
-func routesToMap(in []tunnelPortRoute) map[int]string {
-	out := make(map[int]string, len(in))
+func routesToMap(in []tunnelPortRoute) map[tunnelRouteKey]string {
+	out := make(map[tunnelRouteKey]string, len(in))
 	for _, rt := range in {
 		if rt.PublicPort > 0 {
-			out[rt.PublicPort] = rt.Target
+			out[tunnelRouteKey{port: rt.PublicPort, bindIP: rt.BindIP}] = rt.Target
 		}
 	}
 	return out
 }
 
-func sortedTunnelRoutes(m map[int]string) []tunnelPortRoute {
+func sortedTunnelRoutes(m map[tunnelRouteKey]string) []tunnelPortRoute {
 	if len(m) == 0 {
 		return nil
 	}
-	ports := make([]int, 0, len(m))
-	for p := range m {
-		ports = append(ports, p)
+	keys := make([]tunnelRouteKey, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	sort.Ints(ports)
-	out := make([]tunnelPortRoute, 0, len(ports))
-	for _, p := range ports {
-		out = append(out, tunnelPortRoute{PublicPort: p, Target: m[p]})
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].port != keys[j].port {
+			return keys[i].port < keys[j].port
+		}
+		return keys[i].bindIP < keys[j].bindIP
+	})
+	out := make([]tunnelPortRoute, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, tunnelPortRoute{PublicPort: k.port, BindIP: k.bindIP, Target: m[k]})
 	}
 	return out
 }
