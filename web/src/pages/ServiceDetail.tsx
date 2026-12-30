@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
+  Check,
+  Copy,
   ExternalLink,
   HardDrive,
   Pencil,
@@ -40,6 +42,14 @@ export default function ServiceDetail() {
   const [renameOpen, setRenameOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [restoreId, setRestoreId] = useState('')
+  const [copiedHost, setCopiedHost] = useState(false)
+
+  const copyText = (text: string) => {
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedHost(true)
+      window.setTimeout(() => setCopiedHost(false), 1500)
+    })
+  }
 
   const query = useQuery({
     queryKey: ['service', id],
@@ -218,9 +228,24 @@ export default function ServiceDetail() {
                     </a>
                   ) : !service.ingress ? (
                     <span className="inline-flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-zinc-200">
-                        {service.hostname || (service.bridgePort ? `127.0.0.1:${service.bridgePort}` : `127.0.0.1:${service.port}`)}
-                      </span>
+                      {(() => {
+                        const target =
+                          service.hostname || (service.bridgePort ? `127.0.0.1:${service.bridgePort}` : `127.0.0.1:${service.port}`)
+                        return (
+                          <>
+                            <span className="font-mono text-zinc-200">{target}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyText(target)}
+                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+                              title={`Copy ${target}`}
+                              aria-label="Copy hostname"
+                            >
+                              {copiedHost ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+                            </button>
+                          </>
+                        )
+                      })()}
                       <span className="text-[10px] text-zinc-500">
                         (non-HTTP · no web UI)
                       </span>
