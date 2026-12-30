@@ -167,6 +167,7 @@ type Addon struct {
 	PinnedServer     string `json:"pinnedServer"`
 	Port             int    `json:"port"`
 	BridgePort        int    `json:"bridgePort,omitempty"`
+	PublicPort        int    `json:"publicPort,omitempty"`
 	PublicExposed     bool   `json:"publicExposed,omitempty"`
 	PublicIPAllowlist string `json:"publicIpAllowlist,omitempty"`
 	Hostname          string `json:"hostname,omitempty"`

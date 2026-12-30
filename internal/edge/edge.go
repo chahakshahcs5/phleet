@@ -16,15 +16,24 @@ const (
 	ModeCloudflare = "cloudflare"
 )
 
+// PinnedPort requests a specific public port from tunnel-gate for a
+// standardized service (e.g. DNS on udp/53 or SSH on tcp/22). Requires
+// allowSpecificPorts on the gateway app registration.
+type PinnedPort struct {
+	Protocol string `json:"protocol"`
+	Port     int    `json:"port"`
+}
+
 type Config struct {
-	Mode        string `json:"mode"`                  // "direct" or "cloudflare"
-	Domain      string `json:"domain"`                // e.g. "example.com"
-	PanelHost   string `json:"panelHost,omitempty"`   // e.g. "example.com" (apex) or "panel.example.com"
-	PublicURL   string `json:"publicUrl,omitempty"`   // e.g. "https://example.com"
-	LocalURL    string `json:"localUrl,omitempty"`    // e.g. "http://127.0.0.1:8080"
-	TrustCFIP   *bool  `json:"trustCfIp,omitempty"`   // defaults false in direct, true in cloudflare
-	OwnerPrefix *bool  `json:"ownerPrefix,omitempty"` // defaults true in direct, false in cloudflare
-	UpdatedAt   int64  `json:"updatedAt,omitempty"`
+	Mode        string                `json:"mode"`                  // "direct" or "cloudflare"
+	Domain      string                `json:"domain"`                // e.g. "example.com"
+	PanelHost   string                `json:"panelHost,omitempty"`   // e.g. "example.com" (apex) or "panel.example.com"
+	PublicURL   string                `json:"publicUrl,omitempty"`   // e.g. "https://example.com"
+	LocalURL    string                `json:"localUrl,omitempty"`    // e.g. "http://127.0.0.1:8080"
+	TrustCFIP   *bool                 `json:"trustCfIp,omitempty"`   // defaults false in direct, true in cloudflare
+	OwnerPrefix *bool                 `json:"ownerPrefix,omitempty"` // defaults true in direct, false in cloudflare
+	PinnedPorts map[string]PinnedPort `json:"pinnedPorts,omitempty"` // optional service/addon -> fixed public port
+	UpdatedAt   int64                 `json:"updatedAt,omitempty"`
 }
 
 func NormalizeMode(raw string) string {

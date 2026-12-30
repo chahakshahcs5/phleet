@@ -140,7 +140,7 @@ func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
 			_, host = s.Edge()
 		}
 		if host != "" {
-			v.PublicEndpoint = fmt.Sprintf("%s:%d", host, a.BridgePort)
+			v.PublicEndpoint = fmt.Sprintf("%s:%d", host, addonPublicPort(a))
 		}
 	}
 	if withSecrets {
@@ -1013,6 +1013,9 @@ func (s *Server) deleteAddon(ctx context.Context, a model.Addon, purge bool) err
 	if s.bridges != nil {
 		s.bridges.stop(a.ID)
 	}
+	if a.PublicPort > 0 {
+		s.releaseTunnelPort("tcp", a.PublicPort)
+	}
 	s.stopAddonRelays(a)
 	// A standby lives on another phone; stop it too, not just the primary.
 	placements, _ := s.st.ListAddonPlacements(a.ID)
@@ -1362,21 +1365,8 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bridgeChanged := false
-	if body.PublicExposed != nil {
-		if *body.PublicExposed && (eng == nil || eng.Embedded || a.Service || a.Kind == engines.KindObjectStore || a.BridgePort <= 0) {
-			apiErr(w, 409, errors.New("public TCP exposure is only available for non-embedded TCP addons"))
-			return
-		}
-		if *body.PublicExposed != a.PublicExposed {
-			a.PublicExposed = *body.PublicExposed
-			bridgeChanged = true
-		}
-		if a.PublicExposed && a.Hostname == "" && s.BaseDomain() != "" {
-			if h, herr := s.uniqueResourceHost("db-", a.Owner, a.Name, s.OwnerPrefix()); herr == nil {
-				a.Hostname = h
-			}
-		}
-	}
+	var leasedPort int
+	var releasePort int
 	if body.PublicIPAllowlist != nil {
 		raw := strings.TrimSpace(*body.PublicIPAllowlist)
 		if err := validateIPAllowlist(raw); err != nil {
@@ -1386,6 +1376,36 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		if raw != a.PublicIPAllowlist {
 			a.PublicIPAllowlist = raw
 			bridgeChanged = true
+		}
+	}
+	if body.PublicExposed != nil {
+		if *body.PublicExposed && (eng == nil || eng.Embedded || a.Service || a.Kind == engines.KindObjectStore || a.BridgePort <= 0) {
+			apiErr(w, 409, errors.New("public TCP exposure is only available for non-embedded TCP addons"))
+			return
+		}
+		if *body.PublicExposed != a.PublicExposed {
+			if *body.PublicExposed {
+				if _, ok := s.loadTunnelGateCreds(); ok && a.PublicPort == 0 {
+					pinned := s.lookupPinnedPort("tcp", a.Slug, a.Name, a.Engine, a.ID)
+					leased, lerr := s.leaseTunnelPort("tcp", pinned)
+					if lerr != nil {
+						apiErr(w, http.StatusBadGateway, lerr)
+						return
+					}
+					a.PublicPort = leased
+					leasedPort = leased
+				}
+			} else if a.PublicPort > 0 {
+				releasePort = a.PublicPort
+				a.PublicPort = 0
+			}
+			a.PublicExposed = *body.PublicExposed
+			bridgeChanged = true
+		}
+		if a.PublicExposed && a.Hostname == "" && s.BaseDomain() != "" {
+			if h, herr := s.uniqueResourceHost("db-", a.Owner, a.Name, s.OwnerPrefix()); herr == nil {
+				a.Hostname = h
+			}
 		}
 	}
 	if body.AutoFailover != nil {
@@ -1428,14 +1448,21 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		a.LeaseUntil = 0
 	}
 	if err := s.st.UpdateAddon(a); err != nil {
+		if leasedPort > 0 {
+			s.releaseTunnelPort("tcp", leasedPort)
+		}
 		apiErr(w, 500, err)
 		return
+	}
+	if releasePort > 0 {
+		s.releaseTunnelPort("tcp", releasePort)
 	}
 	if bridgeChanged && s.bridges != nil {
 		if a.Status != "stopped" {
 			_ = s.bridges.restart(a)
 		}
-		_ = s.st.AddEvent("ui", "addon.exposure", a.ID, fmt.Sprintf("public=%t port=%d allowlist=%s", a.PublicExposed, a.BridgePort, a.PublicIPAllowlist))
+		s.syncTunnelClient()
+		_ = s.st.AddEvent("ui", "addon.exposure", a.ID, fmt.Sprintf("public=%t port=%d allowlist=%s", a.PublicExposed, addonPublicPort(a), a.PublicIPAllowlist))
 	}
 	if s.hub.Online(a.PinnedServer) {
 		_ = s.hub.Send(a.PinnedServer, agentproto.TypeAddonLease, agentproto.AddonLeaseRequest{
@@ -2043,7 +2070,7 @@ func (s *Server) handleAddonConnection(w http.ResponseWriter, r *http.Request) {
 			_, host = s.Edge()
 		}
 		if host != "" {
-			publicEndpoint = fmt.Sprintf("%s:%d", host, a.BridgePort)
+			publicEndpoint = fmt.Sprintf("%s:%d", host, addonPublicPort(a))
 		}
 	}
 	note := "reachable from apps on the same phone over loopback; use the console for remote access"

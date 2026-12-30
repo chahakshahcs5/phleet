@@ -534,6 +534,7 @@ func Open(path string) (*Store, error) {
 		{"projects", "owner", "TEXT NOT NULL DEFAULT ''"},
 		{"addons", "owner", "TEXT NOT NULL DEFAULT ''"},
 		{"addons", "public_exposed", "INTEGER NOT NULL DEFAULT 0"},
+		{"addons", "public_port", "INTEGER NOT NULL DEFAULT 0"},
 		{"addons", "public_ip_allowlist", "TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, m := range migrations {

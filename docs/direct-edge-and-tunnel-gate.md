@@ -64,13 +64,17 @@ This removes Cloudflare's HTTP-only proxy limits (100 MB request cap, ~100 s idl
   "publicUrl": "https://example.com",
   "localUrl": "http://127.0.0.1:8080",
   "trustCfIp": false,
-  "ownerPrefix": true
+  "ownerPrefix": true,
+  "pinnedPorts": {
+    "dns-svc": { "protocol": "udp", "port": 53 }
+  }
 }
 ```
 
 - **`mode: "direct"`**: skips starting/managing `cloudflared`; `/api/edge/tunnel` reports direct status.
 - **`trustCfIp: false`**: prevents clients from spoofing `CF-Connecting-IP` to bypass login rate limits or IP allowlists (only `X-Forwarded-For` from trusted local/private proxies is honored).
 - **`ownerPrefix: true`**: enables owner-scoped single-level subdomains for newly created resources.
+- **`pinnedPorts`** (optional): maps a project/addon slug, name, forward name, engine, or ID to a fixed public port for standardized services (such as DNS `udp/53` or SSH `tcp/22`). Requesting a specific port requires `allowSpecificPorts: true` on `tunnel-gate` (admin-only).
 - **Zero-downtime panel host migration**: during a transition, setting `panelHost` to the old host while `publicUrl` points to the new host lets `isPanelHost()` accept both until all phone agents switch.
 - **Loopback TLS approval**: `GET /internal/tls/ask?domain=<host>` (loopback-only, rejects forwarded headers) returns `200` only for the panel host, projects/custom domains, services, and S3 object stores — enabling Caddy On-Demand TLS if `phleetd` sits directly behind Caddy.
 
@@ -92,22 +96,27 @@ User accounts use their username; root `admin_token` logins resolve to `admin`.
 ### Why raw TCP/UDP require unique ports
 HTTP/HTTPS carry the hostname (`Host` header / TLS SNI), so unlimited domains share port `443`. Plain PostgreSQL, Redis, SSH, and UDP packets do **not** include a hostname on the wire — DNS resolves the readable subdomain to `<VPS_IP>`, and the gateway routes strictly by destination port.
 
-## 5. Opt-In Public TCP Exposure & Port Forwards
+## 5. Opt-In Public TCP/UDP Exposure & Dynamic Port Leasing
 
-- **Addon TCP bridges (`internal/httpapi/tcp_bridge.go`)**: non-embedded TCP addons stay bound to `127.0.0.1:<bridgePort>` by default. Toggling **Public TCP Exposure** on the Addon overview binds `0.0.0.0:<bridgePort>` with an optional comma-separated IP/CIDR allowlist (`publicIpAllowlist`) and surfaces `publicEndpoint` in connection details. Non-HTTP `db-` hostnames are ignored by the HTTP/S3 proxy router.
-- **Project TCP port forwards (`internal/httpapi/portforwards.go`)**: `/api/projects/{id}/ports` allocates ports from `-public-tcp-ports` (default `20000-20499`) and bridges streams over the existing agent `yamux` tunnel (`Kind: "tcp"`). UDP project forwards return `501` until Phase 4.
+Instead of pre-reserving large static port ranges, `phleet` leases and releases individual public ports on demand from `tunnel-gate` using its **own app credentials** (`X-Tunnel-App` + `Authorization: Bearer <app-secret>` from `<dataDir>/tunnel-client.json` — never the gateway admin token):
+
+- **Addon TCP bridges (`internal/httpapi/tcp_bridge.go`, `internal/httpapi/tunnel_gate.go`)**: non-embedded TCP addons stay bound to `127.0.0.1:<bridgePort>` by default. Toggling **Public TCP Exposure** on the Addon overview calls `POST /api/me/ports` on `tunnel-gate` (auto-assigning a random non-standardized port from `10000–32767`, unless matched in `edge.json`'s `pinnedPorts`), stores it in `addons.public_port` (decoupled from the loopback `bridgePort`), and maps `publicPort -> 127.0.0.1:bridgePort` in `tunnel-client.json`. Disabling or deleting the addon releases the port back via `DELETE /api/me/ports/tcp/{port}`. Existing legacy addons with `public_port == 0` fall back to `bridgePort` so their connection URLs stay stable.
+- **Project TCP/UDP port forwards (`internal/httpapi/portforwards.go`)**: `/api/projects/{id}/ports` supports both TCP and UDP over the agent `yamux` tunnel (`Kind: "tcp"` / `Kind: "udp"`). When `tunnel-client.json` is present, creating a forward dynamically leases a port from `tunnel-gate` (using `pinnedPorts` if configured) and deleting it releases the port back to the shared pool. `syncTunnelClient()` reconciles `<dataDir>/tunnel-client.json` automatically on every toggle, create, update, or delete, and `tunnel-client` reloads changes every `2s`.
 
 ## 6. Registering `phleet` in `tunnel-gate`
 
 1. Create a DNS-only `A` record for `example.com` and `*.example.com` pointing to `<VPS_IP>`.
-2. Register `phleet` on `tunnel-gate` (`POST https://tunnel.example.net/api/apps` with the gateway admin token):
+2. Register `phleet` on `tunnel-gate` (`POST https://tunnel.example.net/api/apps` with the gateway admin token — do **not** reserve whole port blocks; let `phleet` lease ports dynamically):
    ```json
    {
      "name": "phleet",
      "domains": ["example.com", "*.example.com"],
-     "tcpPorts": ["15400-16499", "20000-20499"],
-     "udpPorts": ["20500-20999"]
+     "allowSelfDomains": true,
+     "allowSelfPorts": true,
+     "allowSpecificPorts": false,
+     "maxSelfPorts": 100
    }
    ```
-3. Save the returned `clientConfig` to `<dataDir>/tunnel-client.json`, add any desired `tcp` entries (e.g. `15400`, `15401` pointing to `127.0.0.1:<port>`), and run `tunnel-client -config tunnel-client.json` as a persistent service (`SYSTEM` scheduled task on Windows or `systemd` on Linux).
+   Set `"allowSpecificPorts": true` only if you want `edge.json`'s `pinnedPorts` to request specific/standardized ports (e.g. DNS `udp/53` or SSH `tcp/22`).
+3. Save the returned `clientConfig` to `<dataDir>/tunnel-client.json`, and run `tunnel-client -config tunnel-client.json` as a persistent service (`SYSTEM` scheduled task on Windows or `systemd` on Linux). `phleetd` automatically updates the `tcp` and `udp` routes inside `tunnel-client.json` as addons and port forwards change.
 4. Stop and disable `cloudflared` once live traffic and phone heartbeats are verified.

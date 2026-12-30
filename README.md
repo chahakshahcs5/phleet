@@ -68,7 +68,7 @@ standbys all work.
 | Domains | Optional custom hostname per project/service; point a proxied CNAME at the tunnel and set it under Project → Settings |
 | Alerts | Offline, temperature, battery, disk, crash-loop, failed-deploy, uptime and database alerts; thresholds, ack, history, Telegram, webhook, ntfy, Gotify, Discord, Slack and email notifications; quiet hours and maintenance windows |
 | Audit log | Cursor-paginated events (25–200 per page), action filter, search across action/target/detail, live refresh |
-| Edge | Legacy `phleet setup-cloudflare` (tunnel, wildcard DNS, `cloudflared` service), **or** direct edge mode (`edge.json`, `mode: "direct"`) behind Caddy / [tunnel-gate](https://github.com/chahakshahcs5/tunnel-gate) for multi-domain HTTPS, owner-scoped subdomains, and opt-in public TCP exposure; config reloads every 15 s |
+| Edge | Legacy `phleet setup-cloudflare` (tunnel, wildcard DNS, `cloudflared` service), **or** direct edge mode (`edge.json`, `mode: "direct"`) behind Caddy / [tunnel-gate](https://github.com/chahakshahcs5/tunnel-gate) for multi-domain HTTPS, owner-scoped subdomains, opt-in public TCP/UDP exposure with dynamic port leasing, and automatic `tunnel-client.json` sync; config reloads every 15 s |
 | Security | Signed session cookies, constant-time token checks, agent bearer auth, host-header guard, path sandbox with symlink resolution, panel cookies stripped from app traffic |
 
 ## Requirements

@@ -452,11 +452,25 @@ func (s *Server) handleCreatePortForward(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.portMu.Lock()
-	pubPort, err := s.allocatePublicPort(proto, body.PublicPort)
-	if err != nil {
-		s.portMu.Unlock()
-		apiErr(w, 409, err)
-		return
+	var pubPort int
+	leasedFromTG := false
+	if _, hasTG := s.loadTunnelGateCreds(); hasTG {
+		pinned := s.lookupPinnedPort(proto, body.Name, p.Slug, p.Name, p.ID)
+		leased, lerr := s.leaseTunnelPort(proto, pinned)
+		if lerr != nil {
+			s.portMu.Unlock()
+			apiErr(w, http.StatusBadGateway, lerr)
+			return
+		}
+		pubPort = leased
+		leasedFromTG = true
+	} else {
+		pubPort, err = s.allocatePublicPort(proto, body.PublicPort)
+		if err != nil {
+			s.portMu.Unlock()
+			apiErr(w, 409, err)
+			return
+		}
 	}
 	enabled := true
 	if body.Enabled != nil {
@@ -475,6 +489,9 @@ func (s *Server) handleCreatePortForward(w http.ResponseWriter, r *http.Request)
 	}
 	if err := s.st.CreatePortForward(pf); err != nil {
 		s.portMu.Unlock()
+		if leasedFromTG {
+			s.releaseTunnelPort(proto, pubPort)
+		}
 		apiErr(w, 500, err)
 		return
 	}
@@ -557,6 +574,7 @@ func (s *Server) handleDeletePortForward(w http.ResponseWriter, r *http.Request)
 	if s.portForwards != nil {
 		s.portForwards.stop(pf.ID)
 	}
+	s.releaseTunnelPort(pf.Protocol, pf.PublicPort)
 	if err := s.st.DeletePortForward(pf.ID); err != nil {
 		apiErr(w, 500, err)
 		return

@@ -20,10 +20,11 @@ type tunnelPortRoute struct {
 	Target     string `json:"target"`
 }
 
-// syncTunnelClient reconciles phleet's managed TCP/UDP port routes into
+// syncTunnelClient reconciles phleet's active TCP/UDP port routes into
 // <dataDir>/tunnel-client.json when that file exists. Unrelated fields
-// (server, appId, secret, http) and manual entries outside phleet's configured
-// port ranges are preserved verbatim.
+// (server, appId, secret, http) are preserved verbatim, and the tcp/udp lists
+// mirror phleet's currently exposed addons (publicPort -> 127.0.0.1:bridgePort)
+// and enabled project port forwards.
 func (s *Server) syncTunnelClient() {
 	if s == nil || s.cfg == nil || s.cfg.DataDir == "" || s.st == nil {
 		return
@@ -45,29 +46,8 @@ func (s *Server) syncTunnelClient() {
 		return
 	}
 
-	bridgeRng := s.cfg.ResolvedBridgePorts()
-	tcpRng := s.cfg.ResolvedPublicTCPPorts()
-	udpRng := s.cfg.ResolvedPublicUDPPorts()
-	inManagedTCP := func(port int) bool {
-		return (port >= bridgeRng.Start && port <= bridgeRng.End) ||
-			(port >= tcpRng.Start && port <= tcpRng.End)
-	}
-	inManagedUDP := func(port int) bool {
-		return port >= udpRng.Start && port <= udpRng.End
-	}
-
 	tcpMap := map[int]string{}
-	for _, rt := range decodePortRoutes(doc["tcp"]) {
-		if !inManagedTCP(rt.PublicPort) && rt.PublicPort > 0 {
-			tcpMap[rt.PublicPort] = rt.Target
-		}
-	}
 	udpMap := map[int]string{}
-	for _, rt := range decodePortRoutes(doc["udp"]) {
-		if !inManagedUDP(rt.PublicPort) && rt.PublicPort > 0 {
-			udpMap[rt.PublicPort] = rt.Target
-		}
-	}
 
 	if addons, err := s.st.ListAddons(); err == nil {
 		for _, a := range addons {
@@ -76,7 +56,8 @@ func (s *Server) syncTunnelClient() {
 				continue
 			}
 			if a.PublicExposed || s.cfg.BridgeLAN {
-				tcpMap[a.BridgePort] = fmt.Sprintf("127.0.0.1:%d", a.BridgePort)
+				pub := addonPublicPort(a)
+				tcpMap[pub] = fmt.Sprintf("127.0.0.1:%d", a.BridgePort)
 			}
 		}
 	}
