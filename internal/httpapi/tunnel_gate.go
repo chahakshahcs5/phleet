@@ -67,6 +67,68 @@ func addonPublicPort(a model.Addon) int {
 	return a.BridgePort
 }
 
+func addonPublicProto(a model.Addon) string {
+	switch strings.ToLower(strings.TrimSpace(a.PublicProto)) {
+	case "udp":
+		return "udp"
+	case "both":
+		return "both"
+	default:
+		return "tcp"
+	}
+}
+
+func addonTargetPort(a model.Addon) int {
+	if a.PublicTargetPort > 0 {
+		return a.PublicTargetPort
+	}
+	return a.Port
+}
+
+func addonProtocols(proto string) []string {
+	switch strings.ToLower(strings.TrimSpace(proto)) {
+	case "udp":
+		return []string{"udp"}
+	case "both":
+		return []string{"tcp", "udp"}
+	default:
+		return []string{"tcp"}
+	}
+}
+
+// leaseTunnelProtocols leases tcp, udp, or both on the same public port from
+// tunnel-gate. If leasing the second protocol fails, the first is rolled back.
+func (s *Server) leaseTunnelProtocols(proto string, wantPort int) (int, error) {
+	protos := addonProtocols(proto)
+	leased := 0
+	var done []string
+	for i, pr := range protos {
+		reqPort := wantPort
+		if i > 0 && reqPort == 0 {
+			reqPort = leased
+		}
+		p, err := s.leaseTunnelPort(pr, reqPort)
+		if err != nil {
+			for _, prev := range done {
+				s.releaseTunnelPort(prev, leased)
+			}
+			return 0, err
+		}
+		leased = p
+		done = append(done, pr)
+	}
+	return leased, nil
+}
+
+func (s *Server) releaseTunnelProtocols(proto string, port int) {
+	if port <= 0 {
+		return
+	}
+	for _, pr := range addonProtocols(proto) {
+		s.releaseTunnelPort(pr, port)
+	}
+}
+
 func (s *Server) lookupPinnedPort(proto string, keys ...string) int {
 	if s == nil || s.cfg == nil || s.cfg.DataDir == "" {
 		return 0

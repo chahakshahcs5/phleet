@@ -66,6 +66,7 @@ type addonView struct {
 	Website        string               `json:"website,omitempty"`
 	Source         string               `json:"source,omitempty"`
 	Icon           string               `json:"icon,omitempty"`
+	ExtraPorts     []int                `json:"extraPorts,omitempty"`
 	Ingress        bool                 `json:"ingress"`
 	Placements     []addonPlacementView `json:"placements"`
 	Bindings       []model.AddonBinding `json:"bindings"`
@@ -91,6 +92,7 @@ func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
 		v.Website = eng.Website
 		v.Source = eng.Source
 		v.Icon = eng.Icon
+		v.ExtraPorts = eng.ExtraPorts
 		v.Ingress = eng.Ingress
 	}
 	if a.Service && a.Hostname != "" && v.Ingress {
@@ -1016,7 +1018,7 @@ func (s *Server) deleteAddon(ctx context.Context, a model.Addon, purge bool) err
 		s.bridges.stop(a.ID)
 	}
 	if a.PublicPort > 0 {
-		s.releaseTunnelPort("tcp", a.PublicPort)
+		s.releaseTunnelProtocols(addonPublicProto(a), a.PublicPort)
 	}
 	s.stopAddonRelays(a)
 	// A standby lives on another phone; stop it too, not just the primary.
@@ -1356,6 +1358,8 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		LeaseSec          *int    `json:"leaseSec"`
 		PublicExposed     *bool   `json:"publicExposed"`
 		PublicPort        *int    `json:"publicPort"`
+		PublicProto       *string `json:"publicProto"`
+		PublicTargetPort  *int    `json:"publicTargetPort"`
 		PublicIPAllowlist *string `json:"publicIpAllowlist"`
 	}
 	if err := readJSON(r, &body, 1<<16); err != nil {
@@ -1369,7 +1373,9 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 	}
 	bridgeChanged := false
 	var leasedPort int
+	var leasedProto string
 	var releasePort int
+	var releaseProto string
 	if body.PublicIPAllowlist != nil {
 		raw := strings.TrimSpace(*body.PublicIPAllowlist)
 		if err := validateIPAllowlist(raw); err != nil {
@@ -1385,10 +1391,36 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, 400, errors.New("public port must be between 1 and 65535 (or 0 for auto)"))
 		return
 	}
+	if body.PublicTargetPort != nil && (*body.PublicTargetPort < 0 || *body.PublicTargetPort > 65535) {
+		apiErr(w, 400, errors.New("target port must be between 1 and 65535 (or 0 for default)"))
+		return
+	}
+	oldProto := addonPublicProto(a)
+	newProto := oldProto
+	if body.PublicProto != nil {
+		switch strings.ToLower(strings.TrimSpace(*body.PublicProto)) {
+		case "", "tcp":
+			newProto = "tcp"
+		case "udp":
+			newProto = "udp"
+		case "both":
+			newProto = "both"
+		default:
+			apiErr(w, 400, errors.New("protocol must be tcp, udp, or both"))
+			return
+		}
+	}
+	targetPortChanged := false
+	if body.PublicTargetPort != nil && *body.PublicTargetPort != a.PublicTargetPort {
+		a.PublicTargetPort = *body.PublicTargetPort
+		targetPortChanged = true
+		bridgeChanged = true
+	}
+	protoChanged := newProto != oldProto
 	targetExposed := a.PublicExposed
 	if body.PublicExposed != nil {
 		if *body.PublicExposed && (eng == nil || eng.Embedded || a.Kind == engines.KindObjectStore || a.BridgePort <= 0) {
-			apiErr(w, 409, errors.New("public TCP exposure is only available for non-embedded TCP addons and services"))
+			apiErr(w, 409, errors.New("public port exposure is only available for non-embedded addons and services"))
 			return
 		}
 		targetExposed = *body.PublicExposed
@@ -1396,49 +1428,92 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 	_, hasTG := s.loadTunnelGateCreds()
 	if targetExposed != a.PublicExposed {
 		if targetExposed {
-			if hasTG && (a.PublicPort == 0 || (body.PublicPort != nil && *body.PublicPort != a.PublicPort)) {
-				want := 0
+			if hasTG && (a.PublicPort == 0 || protoChanged || (body.PublicPort != nil && *body.PublicPort != a.PublicPort)) {
+				want := a.PublicPort
 				if body.PublicPort != nil {
 					want = *body.PublicPort
 				}
 				if want == 0 {
-					want = s.lookupPinnedPort("tcp", a.Slug, a.Name, a.Engine, a.ID)
+					want = s.lookupPinnedPort(newProto, a.Slug, a.Name, a.Engine, a.ID)
 				}
-				leased, lerr := s.leaseTunnelPort("tcp", want)
+				leased, lerr := s.leaseTunnelProtocols(newProto, want)
 				if lerr != nil {
 					apiErr(w, http.StatusBadGateway, lerr)
 					return
 				}
-				if a.PublicPort > 0 && a.PublicPort != leased {
+				if a.PublicPort > 0 && (a.PublicPort != leased || protoChanged) {
 					releasePort = a.PublicPort
+					releaseProto = oldProto
 				}
 				a.PublicPort = leased
 				leasedPort = leased
+				leasedProto = newProto
 			}
 		} else if a.PublicPort > 0 {
 			releasePort = a.PublicPort
+			releaseProto = oldProto
 			a.PublicPort = 0
 		}
 		a.PublicExposed = targetExposed
+		a.PublicProto = newProto
 		bridgeChanged = true
-	} else if targetExposed && body.PublicPort != nil && hasTG {
-		want := *body.PublicPort
-		if want == 0 {
-			want = s.lookupPinnedPort("tcp", a.Slug, a.Name, a.Engine, a.ID)
+	} else if targetExposed && (protoChanged || (body.PublicPort != nil && hasTG)) {
+		want := a.PublicPort
+		if body.PublicPort != nil {
+			want = *body.PublicPort
 		}
-		if want != a.PublicPort {
-			leased, lerr := s.leaseTunnelPort("tcp", want)
+		if want == 0 && hasTG {
+			want = s.lookupPinnedPort(newProto, a.Slug, a.Name, a.Engine, a.ID)
+		}
+		if hasTG && (protoChanged || want != a.PublicPort) {
+			var (
+				leased int
+				lerr   error
+			)
+			if want > 0 && want == a.PublicPort {
+				// Only lease protocols not already held on this port to avoid 409 from tunnel-gate.
+				held := map[string]bool{}
+				for _, cur := range addonProtocols(oldProto) {
+					held[cur] = true
+				}
+				var newlyLeased []string
+				for _, pr := range addonProtocols(newProto) {
+					if held[pr] {
+						continue
+					}
+					if _, err := s.leaseTunnelPort(pr, want); err != nil {
+						for _, prev := range newlyLeased {
+							s.releaseTunnelPort(prev, want)
+						}
+						lerr = err
+						break
+					}
+					newlyLeased = append(newlyLeased, pr)
+				}
+				leased = want
+			} else {
+				leased, lerr = s.leaseTunnelProtocols(newProto, want)
+			}
 			if lerr != nil {
 				apiErr(w, http.StatusBadGateway, lerr)
 				return
 			}
-			if a.PublicPort > 0 && a.PublicPort != leased {
+			if a.PublicPort > 0 && (a.PublicPort != leased || protoChanged) {
 				releasePort = a.PublicPort
+				releaseProto = oldProto
 			}
 			a.PublicPort = leased
 			leasedPort = leased
+			leasedProto = newProto
 			bridgeChanged = true
 		}
+		a.PublicProto = newProto
+		if protoChanged {
+			bridgeChanged = true
+		}
+	} else if protoChanged || targetPortChanged {
+		a.PublicProto = newProto
+		bridgeChanged = true
 	}
 	if a.PublicExposed && a.Hostname == "" && s.BaseDomain() != "" {
 		if h, herr := s.uniqueResourceHost("db-", a.Owner, a.Name, s.OwnerPrefix()); herr == nil {
@@ -1486,20 +1561,36 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.st.UpdateAddon(a); err != nil {
 		if leasedPort > 0 {
-			s.releaseTunnelPort("tcp", leasedPort)
+			s.releaseTunnelProtocols(leasedProto, leasedPort)
 		}
 		apiErr(w, 500, err)
 		return
 	}
 	if releasePort > 0 {
-		s.releaseTunnelPort("tcp", releasePort)
+		if releaseProto == "" {
+			releaseProto = "tcp"
+		}
+		// Avoid releasing a protocol that is still leased on the same port.
+		for _, pr := range addonProtocols(releaseProto) {
+			stillHeld := false
+			if a.PublicExposed && a.PublicPort == releasePort {
+				for _, cur := range addonProtocols(addonPublicProto(a)) {
+					if cur == pr {
+						stillHeld = true
+					}
+				}
+			}
+			if !stillHeld {
+				s.releaseTunnelPort(pr, releasePort)
+			}
+		}
 	}
 	if bridgeChanged && s.bridges != nil {
 		if a.Status != "stopped" {
 			_ = s.bridges.restart(a)
 		}
 		s.syncTunnelClient()
-		_ = s.st.AddEvent("ui", "addon.exposure", a.ID, fmt.Sprintf("public=%t port=%d allowlist=%s", a.PublicExposed, addonPublicPort(a), a.PublicIPAllowlist))
+		_ = s.st.AddEvent("ui", "addon.exposure", a.ID, fmt.Sprintf("public=%t proto=%s port=%d target=%d allowlist=%s", a.PublicExposed, addonPublicProto(a), addonPublicPort(a), addonTargetPort(a), a.PublicIPAllowlist))
 	}
 	if s.hub.Online(a.PinnedServer) {
 		_ = s.hub.Send(a.PinnedServer, agentproto.TypeAddonLease, agentproto.AddonLeaseRequest{

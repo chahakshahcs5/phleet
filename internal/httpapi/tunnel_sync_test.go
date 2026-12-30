@@ -156,9 +156,9 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 		t.Fatalf("expected service publicPort 18556 -> 127.0.0.1:15404, got %q (ok=%v)", tgt, ok)
 	}
 
-	// Change service public port while exposed (18556 -> 18999) -> leases new, releases old.
+	// Switch service to TCP+UDP on port 18999 targeting phone port 5353 -> leases tcp+udp, releases old tcp:18556.
 	svcPort := httptest.NewRequest(http.MethodPatch, "/api/addons/svc-dns",
-		bytes.NewBufferString(`{"publicPort":18999}`))
+		bytes.NewBufferString(`{"publicPort":18999,"publicProto":"both","publicTargetPort":5353}`))
 	svcPort.Header.Set("Content-Type", "application/json")
 	svcPort.SetPathValue("id", "svc-dns")
 	recPort := httptest.NewRecorder()
@@ -168,7 +168,10 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 	}
 	doc = readDoc()
 	if tgt, ok := findPortTarget(doc, "tcp", 18999); !ok || tgt != "127.0.0.1:15404" {
-		t.Fatalf("expected service publicPort 18999 -> 127.0.0.1:15404, got %q (ok=%v)", tgt, ok)
+		t.Fatalf("expected service tcp publicPort 18999 -> 127.0.0.1:15404, got %q (ok=%v)", tgt, ok)
+	}
+	if tgt, ok := findPortTarget(doc, "udp", 18999); !ok || tgt != "127.0.0.1:15404" {
+		t.Fatalf("expected service udp publicPort 18999 -> 127.0.0.1:15404, got %q (ok=%v)", tgt, ok)
 	}
 	if _, ok := findPortTarget(doc, "tcp", 18556); ok {
 		t.Fatalf("old service port 18556 still present after rebind: %+v", doc["tcp"])
@@ -179,8 +182,12 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 	if !oldReleased {
 		t.Fatal("expected old service port 18556 to be released back to tunnel-gate")
 	}
+	updatedSvc, _ := s.st.GetAddon("svc-dns")
+	if updatedSvc.PublicProto != "both" || updatedSvc.PublicTargetPort != 5353 {
+		t.Fatalf("expected proto=both target=5353, got %+v", updatedSvc)
+	}
 
-	// Toggle service exposure OFF -> removes route & releases port 18999.
+	// Toggle service exposure OFF -> removes both tcp+udp routes & releases port 18999.
 	svcOff := httptest.NewRequest(http.MethodPatch, "/api/addons/svc-dns",
 		bytes.NewBufferString(`{"publicExposed":false}`))
 	svcOff.Header.Set("Content-Type", "application/json")
@@ -192,7 +199,10 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 	}
 	doc = readDoc()
 	if _, ok := findPortTarget(doc, "tcp", 18999); ok {
-		t.Fatalf("unexposed service port 18999 still present: %+v", doc["tcp"])
+		t.Fatalf("unexposed service tcp port 18999 still present: %+v", doc["tcp"])
+	}
+	if _, ok := findPortTarget(doc, "udp", 18999); ok {
+		t.Fatalf("unexposed service udp port 18999 still present: %+v", doc["udp"])
 	}
 	mu.Lock()
 	svcReleased := released[18999]

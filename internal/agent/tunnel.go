@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 
+	"phleet/internal/engines"
 	"phleet/internal/tunnel"
 )
 
@@ -134,7 +135,25 @@ func (a *Agent) portAllowed(port int) bool {
 	defer a.appsMu.Unlock()
 	for _, p := range a.apps {
 		p.mu.Lock()
-		ok := p.spec.Port == port
+		ok := p.spec.Port == port || (p.spec.ContainerPort > 0 && p.spec.ContainerPort == port)
+		if !ok {
+			for _, ep := range p.spec.ExtraPorts {
+				if ep == port {
+					ok = true
+					break
+				}
+			}
+		}
+		if !ok && p.spec.Addon {
+			if eng, found := engines.Get(p.spec.Slug); found {
+				for _, ep := range eng.ExtraPorts {
+					if ep == port {
+						ok = true
+						break
+					}
+				}
+			}
+		}
 		p.mu.Unlock()
 		if ok {
 			return true

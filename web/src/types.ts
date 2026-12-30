@@ -348,6 +348,8 @@ export interface Addon {
   port: number
   bridgePort?: number
   publicPort?: number
+  publicProto?: 'tcp' | 'udp' | 'both' | string
+  publicTargetPort?: number
   publicExposed?: boolean
   publicIpAllowlist?: string
   hostname?: string
@@ -377,6 +379,7 @@ export interface Addon {
   website?: string
   source?: string
   icon?: string
+  extraPorts?: number[]
   ingress: boolean
   installed: boolean
   bridgeActive: boolean

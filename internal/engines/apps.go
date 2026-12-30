@@ -38,6 +38,7 @@ func buildService(spec svccatalog.Spec) *Engine {
 		Version:       spec.Version,
 		Runtime:       runtime,
 		COOPCOEP:      spec.COOPCOEP,
+		ExtraPorts:    spec.ExtraPorts,
 		Ingress:       !spec.NoIngress,
 		Requires:      spec.Requires,
 		Binaries:      spec.Binaries,

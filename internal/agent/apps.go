@@ -53,12 +53,15 @@ type AppSpec struct {
 	Embedded bool   `json:"embedded,omitempty"`
 	Role     string `json:"role,omitempty"`
 	Epoch    int    `json:"epoch,omitempty"`
-	Port     int `json:"port"`
+	Port     int    `json:"port"`
 	// ContainerPort is the image's default listening port for OCI containers.
 	// On host-network runtimes (udocker P2 / ruri), when the container ignores
 	// port env vars and listens on ContainerPort instead of Port, the agent
 	// transparently forwards 127.0.0.1:Port -> 127.0.0.1:ContainerPort.
 	ContainerPort int `json:"containerPort,omitempty"`
+	// ExtraPorts lists additional loopback ports (e.g. DNS 5353) permitted
+	// through the outbound tunnel for this workload.
+	ExtraPorts []int `json:"extraPorts,omitempty"`
 	// InternalPort is the loopback port the app binds to. The public Port is
 	// owned by the agent's switchboard proxy, which lets a new release become
 	// healthy before the old one is stopped.

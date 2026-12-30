@@ -73,6 +73,9 @@ type Spec struct {
 	Binaries    []string
 	MinRAMMB    int
 	DefaultPort int
+	// ExtraPorts lists secondary loopback ports a service listens on (for example
+	// DNS 5353 on CoreDNS/AdGuard Home/Blocky) so port forwarding can target them.
+	ExtraPorts  []int
 	StopTimeout int
 	NoBackup    bool
 	// NoIngress disables public HTTP ingress and URL generation for DNS, raw

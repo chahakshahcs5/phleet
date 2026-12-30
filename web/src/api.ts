@@ -355,6 +355,8 @@ export const api = {
       leaseSec?: number
       publicExposed?: boolean
       publicPort?: number
+      publicProto?: string
+      publicTargetPort?: number
       publicIpAllowlist?: string
     },
   ) => request<{ addon: Addon }>(`/api/addons/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),

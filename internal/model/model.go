@@ -158,44 +158,46 @@ type DeployLog struct {
 // and optionally bound to one or more projects. It is deliberately separate
 // from Project: state, credentials and lifecycle differ from stateless apps.
 type Addon struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Slug             string `json:"slug"`
-	Engine           string `json:"engine"`
-	Kind             string `json:"kind"`
-	OwnerProjectID   string `json:"ownerProjectId,omitempty"`
-	PinnedServer     string `json:"pinnedServer"`
-	Port             int    `json:"port"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	Slug              string `json:"slug"`
+	Engine            string `json:"engine"`
+	Kind              string `json:"kind"`
+	OwnerProjectID    string `json:"ownerProjectId,omitempty"`
+	PinnedServer      string `json:"pinnedServer"`
+	Port              int    `json:"port"`
 	BridgePort        int    `json:"bridgePort,omitempty"`
 	PublicPort        int    `json:"publicPort,omitempty"`
+	PublicProto       string `json:"publicProto,omitempty"`
+	PublicTargetPort  int    `json:"publicTargetPort,omitempty"`
 	PublicExposed     bool   `json:"publicExposed,omitempty"`
 	PublicIPAllowlist string `json:"publicIpAllowlist,omitempty"`
 	Hostname          string `json:"hostname,omitempty"`
 	Owner             string `json:"owner,omitempty"`
 	Epoch             int    `json:"epoch"`
-	DataDir          string `json:"dataDir,omitempty"`
-	SizeLimitMB      int    `json:"sizeLimitMB,omitempty"`
-	QuotaMode        string `json:"quotaMode,omitempty"`
-	MirrorServerID   string `json:"mirrorServerId,omitempty"`
-	MirrorStatus     string `json:"mirrorStatus,omitempty"`
-	MirrorAt         int64  `json:"mirrorAt,omitempty"`
-	ReplicationMode  string `json:"replicationMode"`
-	AutoFailover     bool   `json:"autoFailover"`
-	FailoverAfterSec int    `json:"failoverAfterSec"`
-	MaxLagMS         int64  `json:"maxLagMs"`
-	LeaseSec         int    `json:"leaseSec"`
-	LeaseUntil       int64  `json:"leaseUntil"`
-	Status           string `json:"status"`
-	LastError        string `json:"lastError,omitempty"`
-	EnvEnc           string `json:"-"`
-	ConfigEnc        string `json:"-"`
-	Service          bool   `json:"service"`
-	AppID            string `json:"appId,omitempty"`
-	Version          string `json:"version,omitempty"`
-	DataUsedMB       int64  `json:"dataUsedMb,omitempty"`
-	UsageCheckedAt   int64  `json:"usageCheckedAt,omitempty"`
-	CreatedAt        int64  `json:"createdAt"`
-	UpdatedAt        int64  `json:"updatedAt"`
+	DataDir           string `json:"dataDir,omitempty"`
+	SizeLimitMB       int    `json:"sizeLimitMB,omitempty"`
+	QuotaMode         string `json:"quotaMode,omitempty"`
+	MirrorServerID    string `json:"mirrorServerId,omitempty"`
+	MirrorStatus      string `json:"mirrorStatus,omitempty"`
+	MirrorAt          int64  `json:"mirrorAt,omitempty"`
+	ReplicationMode   string `json:"replicationMode"`
+	AutoFailover      bool   `json:"autoFailover"`
+	FailoverAfterSec  int    `json:"failoverAfterSec"`
+	MaxLagMS          int64  `json:"maxLagMs"`
+	LeaseSec          int    `json:"leaseSec"`
+	LeaseUntil        int64  `json:"leaseUntil"`
+	Status            string `json:"status"`
+	LastError         string `json:"lastError,omitempty"`
+	EnvEnc            string `json:"-"`
+	ConfigEnc         string `json:"-"`
+	Service           bool   `json:"service"`
+	AppID             string `json:"appId,omitempty"`
+	Version           string `json:"version,omitempty"`
+	DataUsedMB        int64  `json:"dataUsedMb,omitempty"`
+	UsageCheckedAt    int64  `json:"usageCheckedAt,omitempty"`
+	CreatedAt         int64  `json:"createdAt"`
+	UpdatedAt         int64  `json:"updatedAt"`
 }
 
 // AddonPlacement is where an addon instance lives. Unlike a stateless app this

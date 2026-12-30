@@ -57,7 +57,15 @@ func (s *Server) syncTunnelClient() {
 			}
 			if a.PublicExposed || s.cfg.BridgeLAN {
 				pub := addonPublicPort(a)
-				tcpMap[pub] = fmt.Sprintf("127.0.0.1:%d", a.BridgePort)
+				tgt := fmt.Sprintf("127.0.0.1:%d", a.BridgePort)
+				for _, pr := range addonProtocols(addonPublicProto(a)) {
+					switch pr {
+					case "tcp":
+						tcpMap[pub] = tgt
+					case "udp":
+						udpMap[pub] = tgt
+					}
+				}
 			}
 		}
 	}

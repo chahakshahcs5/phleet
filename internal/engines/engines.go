@@ -73,6 +73,7 @@ type Engine struct {
 	COOPCOEP       bool     `json:"coopCoep,omitempty"`
 	ContainerImage string   `json:"containerImage,omitempty"`
 	ContainerPort  int      `json:"containerPort,omitempty"`
+	ExtraPorts     []int    `json:"extraPorts,omitempty"`
 	Ingress        bool     `json:"ingress"`
 	Requires       []string `json:"requires,omitempty"`
 	Package        string   `json:"package"`

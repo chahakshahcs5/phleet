@@ -20,6 +20,7 @@ func init() {
 			Binaries:    []string{"AdGuardHome"},
 			MinRAMMB:    48,
 			DefaultPort: 3000,
+			ExtraPorts:  []int{5353},
 			StopTimeout: 20,
 			EnvKey:      "ADGUARDHOME_URL",
 			Artifact: Artifact{
@@ -98,6 +99,7 @@ func init() {
 			Binaries:    []string{"coredns"},
 			MinRAMMB:    24,
 			DefaultPort: 8080,
+			ExtraPorts:  []int{5353},
 			StopTimeout: 15,
 			NoIngress:   true,
 			HealthPath:  "/health",
@@ -125,6 +127,7 @@ func init() {
 			Binaries:    []string{"blocky"},
 			MinRAMMB:    32,
 			DefaultPort: 4000,
+			ExtraPorts:  []int{5353},
 			StopTimeout: 15,
 			EnvKey:      "BLOCKY_URL",
 			Artifact: Artifact{
@@ -589,6 +592,7 @@ func init() {
 			Runtime:     "container",
 			MinRAMMB:    64,
 			DefaultPort: 8081,
+			ExtraPorts:  []int{5353},
 			StopTimeout: 25,
 			EnvKey:      "POWERDNS_AUTH_API_URL",
 			Artifact: Artifact{
