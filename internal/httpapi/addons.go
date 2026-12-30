@@ -842,7 +842,7 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 	}
 	owner := s.requestOwner(r)
 	hostname := ""
-	if service && eng.Ingress {
+	if service {
 		if s.OwnerPrefix() {
 			hostname, err = s.uniqueResourceHost("svc-", owner, name, true)
 		} else {
@@ -852,7 +852,7 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 			apiErr(w, 500, err)
 			return
 		}
-	} else if !service && eng.Kind == engines.KindObjectStore {
+	} else if eng.Kind == engines.KindObjectStore {
 		if s.OwnerPrefix() {
 			hostname, err = s.uniqueResourceHost("s3-", owner, name, true)
 		} else {

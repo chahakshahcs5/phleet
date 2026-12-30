@@ -135,7 +135,7 @@ export default function ServiceDetail() {
               {!placement?.online ? <Badge tone="bad">phone offline</Badge> : null}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
-              <span className="font-mono">{service.ingress && service.hostname ? service.hostname : service.slug}</span>
+              <span className="font-mono">{service.hostname || service.slug}</span>
               <span>{placement?.serverName || service.pinnedServer}</span>
               <span>port {service.port}</span>
               {url ? (
@@ -211,13 +211,20 @@ export default function ServiceDetail() {
             <Card className="p-4">
               <div className="text-[10px] font-medium tracking-widest text-zinc-500 uppercase">Service</div>
               <div className="mt-2 divide-y divide-zinc-800/60">
-                <KeyValue label="URL">
+                <KeyValue label={url ? 'URL' : 'Hostname'}>
                   {url ? (
                     <a href={url} target="_blank" rel="noreferrer" className="font-mono text-emerald-300/80 hover:text-emerald-200">
                       {url}
                     </a>
                   ) : !service.ingress ? (
-                    <span className="text-zinc-500">No HTTP web UI (loopback / bridge only)</span>
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-zinc-200">
+                        {service.hostname || (service.bridgePort ? `127.0.0.1:${service.bridgePort}` : `127.0.0.1:${service.port}`)}
+                      </span>
+                      <span className="text-[10px] text-zinc-500">
+                        (non-HTTP · no web UI)
+                      </span>
+                    </span>
                   ) : (
                     '—'
                   )}
