@@ -874,35 +874,16 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 		dataDir = path.Join(s.serverHome(serverID), "phleet", "services", slug)
 	}
 	now := time.Now().Unix()
-	publicExposed := false
-	publicPort := 0
-	if !eng.Embedded && eng.Kind != engines.KindObjectStore && bridgePort > 0 {
-		if _, hasTG := s.loadTunnelGateCreds(); hasTG {
-			pinned := s.lookupPinnedPort("tcp", slug, name, eng.ID)
-			if leased, lerr := s.leaseTunnelPort("tcp", pinned); lerr != nil {
-				s.log.Warn("default public port lease failed; leaving private", "name", name, "engine", eng.ID, "err", lerr)
-			} else {
-				publicPort = leased
-				publicExposed = true
-			}
-		} else {
-			publicExposed = true
-		}
-	}
 	a := model.Addon{
 		ID: uuid.NewString(), Name: name, Slug: slug, Engine: eng.ID, Kind: eng.Kind,
 		OwnerProjectID: project.ID, Owner: owner, PinnedServer: serverID, Port: port,
-		BridgePort: bridgePort, PublicPort: publicPort, PublicExposed: publicExposed,
-		Hostname: hostname, DataDir: dataDir,
+		BridgePort: bridgePort, Hostname: hostname, DataDir: dataDir,
 		SizeLimitMB: body.SizeLimitMB, ReplicationMode: replicationMode(eng),
 		FailoverAfterSec: 120, MaxLagMS: 30000, LeaseSec: 60,
 		Status: "pending", EnvEnc: envEnc, ConfigEnc: configEnc, Service: service, AppID: eng.ID, Version: eng.Version,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.st.CreateAddon(a); err != nil {
-		if publicPort > 0 {
-			s.releaseTunnelPort("tcp", publicPort)
-		}
 		apiErr(w, 500, err)
 		return
 	}
@@ -1374,6 +1355,7 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		MaxLagMS          *int64  `json:"maxLagMs"`
 		LeaseSec          *int    `json:"leaseSec"`
 		PublicExposed     *bool   `json:"publicExposed"`
+		PublicPort        *int    `json:"publicPort"`
 		PublicIPAllowlist *string `json:"publicIpAllowlist"`
 	}
 	if err := readJSON(r, &body, 1<<16); err != nil {
@@ -1399,34 +1381,68 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 			bridgeChanged = true
 		}
 	}
+	if body.PublicPort != nil && (*body.PublicPort < 0 || *body.PublicPort > 65535) {
+		apiErr(w, 400, errors.New("public port must be between 1 and 65535 (or 0 for auto)"))
+		return
+	}
+	targetExposed := a.PublicExposed
 	if body.PublicExposed != nil {
 		if *body.PublicExposed && (eng == nil || eng.Embedded || a.Kind == engines.KindObjectStore || a.BridgePort <= 0) {
 			apiErr(w, 409, errors.New("public TCP exposure is only available for non-embedded TCP addons and services"))
 			return
 		}
-		if *body.PublicExposed != a.PublicExposed {
-			if *body.PublicExposed {
-				if _, ok := s.loadTunnelGateCreds(); ok && a.PublicPort == 0 {
-					pinned := s.lookupPinnedPort("tcp", a.Slug, a.Name, a.Engine, a.ID)
-					leased, lerr := s.leaseTunnelPort("tcp", pinned)
-					if lerr != nil {
-						apiErr(w, http.StatusBadGateway, lerr)
-						return
-					}
-					a.PublicPort = leased
-					leasedPort = leased
+		targetExposed = *body.PublicExposed
+	}
+	_, hasTG := s.loadTunnelGateCreds()
+	if targetExposed != a.PublicExposed {
+		if targetExposed {
+			if hasTG && (a.PublicPort == 0 || (body.PublicPort != nil && *body.PublicPort != a.PublicPort)) {
+				want := 0
+				if body.PublicPort != nil {
+					want = *body.PublicPort
 				}
-			} else if a.PublicPort > 0 {
-				releasePort = a.PublicPort
-				a.PublicPort = 0
+				if want == 0 {
+					want = s.lookupPinnedPort("tcp", a.Slug, a.Name, a.Engine, a.ID)
+				}
+				leased, lerr := s.leaseTunnelPort("tcp", want)
+				if lerr != nil {
+					apiErr(w, http.StatusBadGateway, lerr)
+					return
+				}
+				if a.PublicPort > 0 && a.PublicPort != leased {
+					releasePort = a.PublicPort
+				}
+				a.PublicPort = leased
+				leasedPort = leased
 			}
-			a.PublicExposed = *body.PublicExposed
+		} else if a.PublicPort > 0 {
+			releasePort = a.PublicPort
+			a.PublicPort = 0
+		}
+		a.PublicExposed = targetExposed
+		bridgeChanged = true
+	} else if targetExposed && body.PublicPort != nil && hasTG {
+		want := *body.PublicPort
+		if want == 0 {
+			want = s.lookupPinnedPort("tcp", a.Slug, a.Name, a.Engine, a.ID)
+		}
+		if want != a.PublicPort {
+			leased, lerr := s.leaseTunnelPort("tcp", want)
+			if lerr != nil {
+				apiErr(w, http.StatusBadGateway, lerr)
+				return
+			}
+			if a.PublicPort > 0 && a.PublicPort != leased {
+				releasePort = a.PublicPort
+			}
+			a.PublicPort = leased
+			leasedPort = leased
 			bridgeChanged = true
 		}
-		if a.PublicExposed && a.Hostname == "" && s.BaseDomain() != "" {
-			if h, herr := s.uniqueResourceHost("db-", a.Owner, a.Name, s.OwnerPrefix()); herr == nil {
-				a.Hostname = h
-			}
+	}
+	if a.PublicExposed && a.Hostname == "" && s.BaseDomain() != "" {
+		if h, herr := s.uniqueResourceHost("db-", a.Owner, a.Name, s.OwnerPrefix()); herr == nil {
+			a.Hostname = h
 		}
 	}
 	if body.AutoFailover != nil {

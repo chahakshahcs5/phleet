@@ -9,6 +9,16 @@ const cardLabel = 'text-[10px] font-medium tracking-widest text-zinc-500 upperca
 const cardInput =
   'w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:border-emerald-500/50 focus:outline-none'
 
+function parsePublicPort(raw: string): { ok: true; value: number } | { ok: false; error: string } {
+  const s = raw.trim()
+  if (!s) return { ok: true, value: 0 }
+  const n = Number(s)
+  if (!Number.isInteger(n) || n < 1 || n > 65535) {
+    return { ok: false, error: 'Port must be a whole number between 1 and 65535 (or blank for auto).' }
+  }
+  return { ok: true, value: n }
+}
+
 export function PortExposureCard({
   item,
   invalidateKeys,
@@ -18,11 +28,15 @@ export function PortExposureCard({
 }) {
   const qc = useQueryClient()
   const [allowlist, setAllowlist] = useState(item.publicIpAllowlist ?? '')
+  const [portInput, setPortInput] = useState(item.publicPort ? String(item.publicPort) : '')
+  const [localError, setLocalError] = useState('')
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     setAllowlist(item.publicIpAllowlist ?? '')
-  }, [item.id, item.publicIpAllowlist])
+    setPortInput(item.publicPort ? String(item.publicPort) : '')
+    setLocalError('')
+  }, [item.id, item.publicIpAllowlist, item.publicPort])
 
   const invalidateAll = () => {
     for (const key of invalidateKeys) {
@@ -31,17 +45,19 @@ export function PortExposureCard({
   }
 
   const toggle = useMutation({
-    mutationFn: (next: boolean) =>
+    mutationFn: ({ next, publicPort }: { next: boolean; publicPort?: number }) =>
       api.updateAddonPolicy(item.id, {
         publicExposed: next,
+        publicPort,
         publicIpAllowlist: allowlist.trim(),
       }),
     onSuccess: invalidateAll,
   })
 
-  const saveAllowlist = useMutation({
-    mutationFn: () =>
+  const saveSettings = useMutation({
+    mutationFn: (publicPort: number) =>
       api.updateAddonPolicy(item.id, {
+        publicPort,
         publicIpAllowlist: allowlist.trim(),
       }),
     onSuccess: invalidateAll,
@@ -54,7 +70,31 @@ export function PortExposureCard({
   const exposed = !!item.publicExposed
   const publicPort = item.publicPort || item.bridgePort
   const endpoint = item.publicEndpoint || (exposed ? `${item.hostname || '<host>'}:${publicPort}` : '')
-  const busy = toggle.isPending || saveAllowlist.isPending
+  const busy = toggle.isPending || saveSettings.isPending
+
+  const handleToggle = () => {
+    setLocalError('')
+    if (!exposed) {
+      const parsed = parsePublicPort(portInput)
+      if (!parsed.ok) {
+        setLocalError(parsed.error)
+        return
+      }
+      toggle.mutate({ next: true, publicPort: parsed.value })
+      return
+    }
+    toggle.mutate({ next: false })
+  }
+
+  const handleSave = () => {
+    setLocalError('')
+    const parsed = parsePublicPort(portInput)
+    if (!parsed.ok) {
+      setLocalError(parsed.error)
+      return
+    }
+    saveSettings.mutate(parsed.value)
+  }
 
   const copyEndpoint = () => {
     if (!endpoint) return
@@ -80,7 +120,7 @@ export function PortExposureCard({
           aria-checked={exposed}
           aria-label={exposed ? 'Disable public port exposure' : 'Enable public port exposure'}
           disabled={busy}
-          onClick={() => toggle.mutate(!exposed)}
+          onClick={handleToggle}
           className={cn(
             'inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
             exposed
@@ -114,8 +154,8 @@ export function PortExposureCard({
           </>
         ) : (
           <>
-            Bound to loopback <span className="font-mono text-zinc-300">127.0.0.1:{item.bridgePort}</span> only. Toggle on
-            to expose publicly (leases a port from tunnel-gate when configured).
+            Off by default. Bound to loopback <span className="font-mono text-zinc-300">127.0.0.1:{item.bridgePort}</span>{' '}
+            only. Optionally choose a public port below, then toggle on to expose it.
           </>
         )}
       </p>
@@ -138,7 +178,19 @@ export function PortExposureCard({
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-end gap-2">
-        <div className="min-w-[240px] flex-1">
+        <div className="w-40">
+          <div className="mb-1 text-[10px] text-zinc-500">Public port (optional)</div>
+          <input
+            className={cardInput}
+            type="number"
+            min={1}
+            max={65535}
+            placeholder="auto"
+            value={portInput}
+            onChange={(e) => setPortInput(e.target.value)}
+          />
+        </div>
+        <div className="min-w-[220px] flex-1">
           <div className="mb-1 text-[10px] text-zinc-500">Allowed IPs / CIDRs (optional, comma-separated)</div>
           <input
             className={cardInput}
@@ -147,13 +199,18 @@ export function PortExposureCard({
             onChange={(e) => setAllowlist(e.target.value)}
           />
         </div>
-        <Button size="sm" onClick={() => saveAllowlist.mutate()} disabled={busy}>
-          <Save size={12} /> Save allowlist
+        <Button size="sm" onClick={handleSave} disabled={busy}>
+          <Save size={12} /> Save settings
         </Button>
       </div>
+      <p className="mt-1.5 text-[10px] text-zinc-600">
+        Leave port blank for auto-assign from tunnel-gate. Requesting a specific port (e.g. 53, 5353) requires{' '}
+        <span className="font-mono">allowSpecificPorts: true</span> on tunnel-gate.
+      </p>
 
+      {localError ? <p className="mt-2 text-[10px] text-red-400">{localError}</p> : null}
       {toggle.isError ? <p className="mt-2 text-[10px] text-red-400">{String(toggle.error)}</p> : null}
-      {saveAllowlist.isError ? <p className="mt-2 text-[10px] text-red-400">{String(saveAllowlist.error)}</p> : null}
+      {saveSettings.isError ? <p className="mt-2 text-[10px] text-red-400">{String(saveSettings.error)}</p> : null}
     </Card>
   )
 }

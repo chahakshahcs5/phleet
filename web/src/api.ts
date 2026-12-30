@@ -354,6 +354,7 @@ export const api = {
       maxLagMs?: number
       leaseSec?: number
       publicExposed?: boolean
+      publicPort?: number
       publicIpAllowlist?: string
     },
   ) => request<{ addon: Addon }>(`/api/addons/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),

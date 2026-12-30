@@ -156,7 +156,31 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 		t.Fatalf("expected service publicPort 18556 -> 127.0.0.1:15404, got %q (ok=%v)", tgt, ok)
 	}
 
-	// Toggle service exposure OFF -> removes route & releases port 18556.
+	// Change service public port while exposed (18556 -> 18999) -> leases new, releases old.
+	svcPort := httptest.NewRequest(http.MethodPatch, "/api/addons/svc-dns",
+		bytes.NewBufferString(`{"publicPort":18999}`))
+	svcPort.Header.Set("Content-Type", "application/json")
+	svcPort.SetPathValue("id", "svc-dns")
+	recPort := httptest.NewRecorder()
+	s.handleUpdateAddon(recPort, svcPort)
+	if recPort.Code != http.StatusOK {
+		t.Fatalf("service port change failed: %d %s", recPort.Code, recPort.Body.String())
+	}
+	doc = readDoc()
+	if tgt, ok := findPortTarget(doc, "tcp", 18999); !ok || tgt != "127.0.0.1:15404" {
+		t.Fatalf("expected service publicPort 18999 -> 127.0.0.1:15404, got %q (ok=%v)", tgt, ok)
+	}
+	if _, ok := findPortTarget(doc, "tcp", 18556); ok {
+		t.Fatalf("old service port 18556 still present after rebind: %+v", doc["tcp"])
+	}
+	mu.Lock()
+	oldReleased := released[18556]
+	mu.Unlock()
+	if !oldReleased {
+		t.Fatal("expected old service port 18556 to be released back to tunnel-gate")
+	}
+
+	// Toggle service exposure OFF -> removes route & releases port 18999.
 	svcOff := httptest.NewRequest(http.MethodPatch, "/api/addons/svc-dns",
 		bytes.NewBufferString(`{"publicExposed":false}`))
 	svcOff.Header.Set("Content-Type", "application/json")
@@ -167,14 +191,14 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 		t.Fatalf("service exposure off failed: %d %s", recSvc.Code, recSvc.Body.String())
 	}
 	doc = readDoc()
-	if _, ok := findPortTarget(doc, "tcp", 18556); ok {
-		t.Fatalf("unexposed service port 18556 still present: %+v", doc["tcp"])
+	if _, ok := findPortTarget(doc, "tcp", 18999); ok {
+		t.Fatalf("unexposed service port 18999 still present: %+v", doc["tcp"])
 	}
 	mu.Lock()
-	svcReleased := released[18556]
+	svcReleased := released[18999]
 	mu.Unlock()
 	if !svcReleased {
-		t.Fatal("expected unexposed service port 18556 to be released back to tunnel-gate")
+		t.Fatal("expected unexposed service port 18999 to be released back to tunnel-gate")
 	}
 
 	// Create UDP project forward -> auto-leased from mock tunnel-gate (18000).
