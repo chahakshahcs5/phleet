@@ -3,6 +3,9 @@ package svccatalog
 import (
 	"fmt"
 	"strconv"
+	"strings"
+
+	"phleet/internal/enginecfg"
 )
 
 func init() {
@@ -58,6 +61,19 @@ func init() {
 				Amd64:   "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz",
 				Pattern: "caddy",
 			},
+			ConfigFiles: []enginecfg.ConfigFile{{
+				Path:        "Caddyfile",
+				Label:       "Caddyfile",
+				Description: "Caddy site configuration. The listener port and data directory are filled in automatically.",
+				Template: `{
+  admin off
+}
+http://127.0.0.1:<% .Port %> {
+  root * <% .DataDir %>/www
+  file_server browse
+}
+`,
+			}},
 			Init: caddyInit,
 			Run:  caddyRun,
 		},
@@ -83,6 +99,22 @@ func init() {
 				Amd64:   "https://github.com/traefik/traefik/releases/download/v3.8.3/traefik_v3.8.3_linux_amd64.tar.gz",
 				Pattern: "traefik",
 			},
+			ConfigFiles: []enginecfg.ConfigFile{{
+				Path:        "traefik.yml",
+				Label:       "traefik.yml",
+				Description: "Static Traefik configuration. Dynamic routers can be placed in the dynamic/ folder.",
+				Template: `api:
+  dashboard: true
+  insecure: true
+entryPoints:
+  web:
+    address: "127.0.0.1:<% .Port %>"
+providers:
+  file:
+    directory: <% .DataDir %>/dynamic
+    watch: true
+`,
+			}},
 			Init: traefikInit,
 			Run:  traefikRun,
 		},
@@ -111,6 +143,21 @@ func init() {
 				Amd64:   "https://github.com/coredns/coredns/releases/download/v1.15.0/coredns_1.15.0_linux_amd64.tgz",
 				Pattern: "coredns",
 			},
+			ConfigFields: []enginecfg.ConfigField{
+				{Key: "upstreams", Label: "Forward upstreams", Type: enginecfg.TypeString, Default: "1.1.1.1 8.8.8.8", Placeholder: "1.1.1.1 8.8.8.8", Description: "Space-separated DNS upstream resolvers."},
+			},
+			ConfigFiles: []enginecfg.ConfigFile{{
+				Path:        "Corefile",
+				Label:       "Corefile",
+				Description: "CoreDNS server configuration. Edit to add zones and plugins.",
+				Template: `.:5353 {
+    forward . <% .Options.upstreams %>
+    log
+    errors
+    health 127.0.0.1:<% .Port %>
+}
+`,
+			}},
 			Init: corednsInit,
 			Run:  corednsRun,
 		},
@@ -137,6 +184,20 @@ func init() {
 				Amd64:   "https://github.com/0xERR0R/blocky/releases/download/v0.39.0/blocky_v0.39.0_Linux_x86_64.tar.gz",
 				Pattern: "blocky",
 			},
+			ConfigFiles: []enginecfg.ConfigFile{{
+				Path:        "config.yml",
+				Label:       "config.yml",
+				Description: "Blocky YAML configuration. DNS listens on 5353 and the HTTP API on the allocated port.",
+				Template: `upstreams:
+  groups:
+    default:
+      - 1.1.1.1
+      - 8.8.8.8
+ports:
+  dns: 127.0.0.1:5353
+  http: 127.0.0.1:<% .Port %>
+`,
+			}},
 			Init: blockyInit,
 			Run:  blockyRun,
 		},
@@ -164,8 +225,24 @@ func init() {
 				Amd64:   "https://github.com/AdguardTeam/dnsproxy/releases/download/v0.87.1/dnsproxy-linux-amd64-v0.87.1.tar.gz",
 				Pattern: "dnsproxy",
 			},
+			ConfigFields: []enginecfg.ConfigField{
+				{Key: "upstreams", Label: "Upstream resolvers", Type: enginecfg.TypeText, Default: "https://1.1.1.1/dns-query", Required: true, Placeholder: "https://1.1.1.1/dns-query", Description: "One upstream per line: DoH URL, DoT host:port or plain IP. Add multiple upstreams for failover."},
+			},
 			Run: func(p Params) string {
-				return fmt.Sprintf("exec dnsproxy -l 127.0.0.1 -p %d -u https://1.1.1.1/dns-query", port(p))
+				raw := enginecfg.String(p.Options, "upstreams", "https://1.1.1.1/dns-query")
+				upstreams := strings.FieldsFunc(raw, func(r rune) bool {
+					return r == ',' || r == '\n' || r == '\r' || r == ' ' || r == '\t'
+				})
+				if len(upstreams) == 0 {
+					upstreams = []string{"https://1.1.1.1/dns-query"}
+				}
+				var b strings.Builder
+				fmt.Fprintf(&b, "exec dnsproxy -l 127.0.0.1 -p %d", port(p))
+				for _, upstream := range upstreams {
+					b.WriteString(" -u ")
+					b.WriteString(shq(upstream))
+				}
+				return b.String()
 			},
 		},
 		Spec{

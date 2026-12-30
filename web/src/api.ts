@@ -15,6 +15,8 @@ import type {
   Deployment,
   DeploymentDetail,
   EngineInfo,
+  AddonExposure,
+  ExposureInput,
   EventItem,
   EventsPage,
   ExecResult,
@@ -41,6 +43,8 @@ import type {
   UptimeStatus,
   User,
   WebhookInfo,
+  WorkloadConfig,
+  WorkloadConfigView,
 } from './types'
 
 export class ApiError extends Error {
@@ -252,6 +256,12 @@ export const api = {
     pinnedServer: string
     env: Record<string, string>
   }>) => request<{ project: ProjectView }>(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  projectConfig: (id: string) => request<{ config: WorkloadConfigView }>(`/api/projects/${id}/config`),
+  saveProjectConfig: (id: string, config: WorkloadConfig) =>
+    request<{ config: WorkloadConfigView }>(`/api/projects/${id}/config`, {
+      method: 'PUT',
+      body: JSON.stringify({ config }),
+    }),
   deleteProject: (id: string, opts: { deleteAddons?: boolean } = {}) => {
     const sp = new URLSearchParams()
     if (opts.deleteAddons) sp.set('addons', 'delete')
@@ -379,6 +389,30 @@ export const api = {
     request<{ drill: RestoreDrill }>(`/api/addons/${id}/drills`, { method: 'POST' }),
   addonUsage: (id: string) =>
     request<{ usedMb: number; limitMb: number; over: boolean }>(`/api/addons/${id}/usage`),
+  addonConfig: (id: string) => request<{ config: WorkloadConfigView }>(`/api/addons/${id}/config`),
+  saveAddonConfig: (id: string, config: WorkloadConfig) =>
+    request<{ config: WorkloadConfigView }>(`/api/addons/${id}/config`, {
+      method: 'PUT',
+      body: JSON.stringify({ config }),
+    }),
+  applyAddonConfig: (id: string, config: WorkloadConfig) =>
+    request<{ ok: boolean; applied: boolean; config: WorkloadConfigView }>(`/api/addons/${id}/config/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ config }),
+    }),
+  addonExposures: (id: string) => request<{ exposures: AddonExposure[] }>(`/api/addons/${id}/exposures`),
+  createAddonExposure: (id: string, body: ExposureInput) =>
+    request<{ exposure: AddonExposure }>(`/api/addons/${id}/exposures`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateAddonExposure: (id: string, exposureId: string, body: Partial<ExposureInput>) =>
+    request<{ exposure: AddonExposure }>(`/api/addons/${id}/exposures/${exposureId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteAddonExposure: (id: string, exposureId: string) =>
+    request<{ ok: boolean }>(`/api/addons/${id}/exposures/${exposureId}`, { method: 'DELETE' }),
   backupRemote: () => request<{ config: BackupRemoteConfig }>('/api/backup-remote'),
   saveBackupRemote: (config: BackupRemoteConfig) =>
     request<{ config: BackupRemoteConfig }>('/api/backup-remote', {
@@ -432,6 +466,30 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ backupId }),
     }),
+  serviceConfig: (id: string) => request<{ config: WorkloadConfigView }>(`/api/services/${id}/config`),
+  saveServiceConfig: (id: string, config: WorkloadConfig) =>
+    request<{ config: WorkloadConfigView }>(`/api/services/${id}/config`, {
+      method: 'PUT',
+      body: JSON.stringify({ config }),
+    }),
+  applyServiceConfig: (id: string, config: WorkloadConfig) =>
+    request<{ ok: boolean; applied: boolean; config: WorkloadConfigView }>(`/api/services/${id}/config/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ config }),
+    }),
+  serviceExposures: (id: string) => request<{ exposures: AddonExposure[] }>(`/api/services/${id}/exposures`),
+  createServiceExposure: (id: string, body: ExposureInput) =>
+    request<{ exposure: AddonExposure }>(`/api/services/${id}/exposures`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateServiceExposure: (id: string, exposureId: string, body: Partial<ExposureInput>) =>
+    request<{ exposure: AddonExposure }>(`/api/services/${id}/exposures/${exposureId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteServiceExposure: (id: string, exposureId: string) =>
+    request<{ ok: boolean }>(`/api/services/${id}/exposures/${exposureId}`, { method: 'DELETE' }),
 
   alerts: (active = false) =>
     request<{ alerts: Alert[]; active: number }>(`/api/alerts?active=${active ? 1 : 0}&limit=200`),

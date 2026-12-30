@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"phleet/internal/enginecfg"
 )
 
 const (
@@ -43,6 +45,14 @@ type Params struct {
 	SuperPassword string
 	ReplicaUser   string
 	ReplicaPass   string
+	// Identity fields are exposed to config file and command templates.
+	Slug    string
+	Name    string
+	AddonID string
+	// Options carries resolved structured configuration values (see
+	// enginecfg.ConfigField). Engine Run/Init functions can read them with
+	// the helpers in package enginecfg.
+	Options map[string]any
 }
 
 // Primary describes the endpoint a standby should replicate from. On a phone
@@ -80,22 +90,31 @@ type Engine struct {
 	ContainerImage string      `json:"containerImage,omitempty"`
 	ContainerPort  int         `json:"containerPort,omitempty"`
 	ExtraPorts     []ExtraPort `json:"extraPorts,omitempty"`
-	Ingress        bool        `json:"ingress"`
-	Requires       []string    `json:"requires,omitempty"`
-	Package        string      `json:"package"`
-	AptPackage     string      `json:"aptPackage,omitempty"`
-	Binaries       []string    `json:"binaries"`
-	MinRAMMB       int         `json:"minRamMb"`
-	Platforms      []string    `json:"platforms,omitempty"`
-	Embedded       bool        `json:"embedded"`
-	CustomInstall  bool        `json:"customInstall"`
-	Console        bool        `json:"console"`
-	NoBackup       bool        `json:"noBackup"`
-	RestoreStop    bool        `json:"-"`
-	Replication    string      `json:"replication"`
-	DefaultPort    int         `json:"defaultPort"`
-	StopSignal     string      `json:"-"`
-	StopTimeout    int         `json:"-"`
+	// ConfigFields/ConfigFiles describe the structured configuration a
+	// workload instance of this engine accepts. They drive validation,
+	// previews and the dynamic UI form.
+	ConfigFields []enginecfg.ConfigField `json:"configFields,omitempty"`
+	ConfigFiles  []enginecfg.ConfigFile  `json:"configFiles,omitempty"`
+	// RunTemplate, when set, renders the start command with the same template
+	// engine used for config files. Engines that keep a Go Run function can
+	// ignore it.
+	RunTemplate   string   `json:"-"`
+	Ingress       bool     `json:"ingress"`
+	Requires      []string `json:"requires,omitempty"`
+	Package       string   `json:"package"`
+	AptPackage    string   `json:"aptPackage,omitempty"`
+	Binaries      []string `json:"binaries"`
+	MinRAMMB      int      `json:"minRamMb"`
+	Platforms     []string `json:"platforms,omitempty"`
+	Embedded      bool     `json:"embedded"`
+	CustomInstall bool     `json:"customInstall"`
+	Console       bool     `json:"console"`
+	NoBackup      bool     `json:"noBackup"`
+	RestoreStop   bool     `json:"-"`
+	Replication   string   `json:"replication"`
+	DefaultPort   int      `json:"defaultPort"`
+	StopSignal    string   `json:"-"`
+	StopTimeout   int      `json:"-"`
 
 	Init         func(Params) string            `json:"-"`
 	Install      func(Params) string            `json:"-"`
@@ -114,19 +133,27 @@ type Engine struct {
 
 var registry = map[string]*Engine{
 	"postgres": {
-		ID:           "postgres",
-		Name:         "PostgreSQL",
-		Kind:         KindDatabase,
-		Summary:      "Relational database with WAL crash recovery, dumps and streaming replication.",
-		Package:      "postgresql",
-		AptPackage:   "postgresql",
-		Binaries:     []string{"postgres", "initdb", "psql", "pg_dump", "pg_isready", "pg_basebackup", "pg_ctl"},
-		MinRAMMB:     160,
-		Console:      true,
-		Replication:  "streaming",
-		DefaultPort:  5432,
-		StopSignal:   "INT",
-		StopTimeout:  60,
+		ID:          "postgres",
+		Name:        "PostgreSQL",
+		Kind:        KindDatabase,
+		Summary:     "Relational database with WAL crash recovery, dumps and streaming replication.",
+		Package:     "postgresql",
+		AptPackage:  "postgresql",
+		Binaries:    []string{"postgres", "initdb", "psql", "pg_dump", "pg_isready", "pg_basebackup", "pg_ctl"},
+		MinRAMMB:    160,
+		Console:     true,
+		Replication: "streaming",
+		DefaultPort: 5432,
+		StopSignal:  "INT",
+		StopTimeout: 60,
+		ConfigFields: []enginecfg.ConfigField{
+			{Key: "shared_buffers", Label: "Shared buffers", Type: enginecfg.TypeString, Default: "64MB", Placeholder: "64MB", Description: "PostgreSQL shared_buffers. Keep small on phones."},
+			{Key: "max_connections", Label: "Max connections", Type: enginecfg.TypeInt, Default: 40, Min: intPtr(10), Max: intPtr(200)},
+			{Key: "work_mem", Label: "Work memory", Type: enginecfg.TypeString, Default: "4MB", Description: "Per-sort/hash memory."},
+			{Key: "maintenance_work_mem", Label: "Maintenance memory", Type: enginecfg.TypeString, Default: "32MB"},
+			{Key: "effective_cache_size", Label: "Effective cache size", Type: enginecfg.TypeString, Default: "192MB"},
+			{Key: "fsync", Label: "fsync", Type: enginecfg.TypeSelect, Default: "on", Options: []enginecfg.FieldOption{{Value: "on", Label: "on (durable)"}, {Value: "off", Label: "off (faster, unsafe)"}}, Advanced: true},
+		},
 		Init:         postgresInit,
 		Run:          postgresRun,
 		Health:       postgresHealth,
@@ -141,20 +168,41 @@ var registry = map[string]*Engine{
 		Client:       postgresClient,
 	},
 	"redis": {
-		ID:           "redis",
-		Name:         "Redis",
-		Kind:         KindCache,
-		Summary:      "In-memory cache and queues with AOF persistence; cheap enough for small phones.",
-		Package:      "redis",
-		AptPackage:   "redis-server",
-		Binaries:     []string{"redis-server", "redis-cli"},
-		MinRAMMB:     64,
-		Console:      true,
-		Replication:  "async",
-		DefaultPort:  6379,
-		StopSignal:   "TERM",
-		StopTimeout:  30,
-		RestoreStop:  true,
+		ID:          "redis",
+		Name:        "Redis",
+		Kind:        KindCache,
+		Summary:     "In-memory cache and queues with AOF persistence; cheap enough for small phones.",
+		Package:     "redis",
+		AptPackage:  "redis-server",
+		Binaries:    []string{"redis-server", "redis-cli"},
+		MinRAMMB:    64,
+		Console:     true,
+		Replication: "async",
+		DefaultPort: 6379,
+		StopSignal:  "TERM",
+		StopTimeout: 30,
+		RestoreStop: true,
+		ConfigFields: []enginecfg.ConfigField{
+			{Key: "appendonly", Label: "Append-only persistence", Type: enginecfg.TypeSelect, Default: "yes", Options: []enginecfg.FieldOption{{Value: "yes", Label: "yes"}, {Value: "no", Label: "no"}}},
+			{Key: "appendfsync", Label: "AOF fsync policy", Type: enginecfg.TypeSelect, Default: "everysec", Options: []enginecfg.FieldOption{{Value: "everysec", Label: "everysec"}, {Value: "always", Label: "always"}, {Value: "no", Label: "no"}}},
+			{Key: "save", Label: "RDB snapshots", Type: enginecfg.TypeString, Default: "900 1", Placeholder: "900 1", Description: "Redis save rules, e.g. '900 1' or blank to disable."},
+			{Key: "maxmemory", Label: "Max memory", Type: enginecfg.TypeString, Default: "", Placeholder: "e.g. 64mb (blank = unlimited)", Description: "Redis maxmemory (e.g. 64mb)."},
+		},
+		ConfigFiles: []enginecfg.ConfigFile{{
+			Path:        "redis.conf",
+			Label:       "redis.conf",
+			Description: "Managed Redis configuration. The password and port placeholders are filled in automatically.",
+			Template: `bind 127.0.0.1
+port <% .Port %>
+dir "<% .DataDir %>"
+protected-mode yes
+appendonly <% .Options.appendonly %>
+appendfsync <% .Options.appendfsync %><% if .Options.save %>
+save <% .Options.save %><% end %><% if .Options.maxmemory %>
+maxmemory <% .Options.maxmemory %><% end %>
+requirepass "<% .Password %>"
+`,
+		}},
 		Init:         redisInit,
 		Run:          redisRun,
 		Health:       redisHealth,
@@ -404,6 +452,8 @@ func VerifyCommand(engineID string, p Params, path string) string {
 
 // ---- helpers ----
 
+func intPtr(v int) *int { return &v }
+
 func shq(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
@@ -463,8 +513,17 @@ PHLEET_EOF
 }
 
 func postgresRun(p Params) string {
-	return fmt.Sprintf(`exec postgres -D %s -p %d -c listen_addresses=127.0.0.1 -c unix_socket_directories=%s`,
-		shq(p.DataDir), port(p), shq(p.DataDir))
+	return fmt.Sprintf(`exec postgres -D %s -p %d -c %s -c %s -c %s -c %s -c %s -c %s -c %s -c %s`,
+		shq(p.DataDir), port(p),
+		shq("listen_addresses=127.0.0.1"),
+		shq("unix_socket_directories="+p.DataDir),
+		shq("shared_buffers="+enginecfg.String(p.Options, "shared_buffers", "64MB")),
+		shq("max_connections="+strconv.Itoa(enginecfg.Int(p.Options, "max_connections", 40))),
+		shq("work_mem="+enginecfg.String(p.Options, "work_mem", "4MB")),
+		shq("maintenance_work_mem="+enginecfg.String(p.Options, "maintenance_work_mem", "32MB")),
+		shq("effective_cache_size="+enginecfg.String(p.Options, "effective_cache_size", "192MB")),
+		shq("fsync="+enginecfg.String(p.Options, "fsync", "on")),
+	)
 }
 
 func postgresHealth(p Params) string {

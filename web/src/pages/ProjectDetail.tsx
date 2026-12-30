@@ -16,6 +16,7 @@ import {
   Save,
   Server,
   Settings as SettingsIcon,
+  SlidersHorizontal,
   Shuffle,
   Smartphone,
   Square,
@@ -26,6 +27,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Deployment, ProjectView } from '../types'
+import { ConfigPanel } from '../components/ConfigPanel'
 import { ConfirmDialog, Dialog } from '../components/Dialog'
 import { Badge, Button, Card, DeployBadge, EmptyState, KeyValue, PageLoader, Sparkline, Spinner, cn } from '../components/ui'
 import WebhookCard from '../components/WebhookCard'
@@ -35,7 +37,7 @@ import { useAppLogStream } from '../lib/logstream'
 import { aggregateStatus, onlineReplicas } from '../lib/projects'
 import { zipSelection } from '../lib/zip'
 
-type Tab = 'overview' | 'deployments' | 'logs' | 'requests' | 'settings'
+type Tab = 'overview' | 'config' | 'deployments' | 'logs' | 'requests' | 'settings'
 
 const NON_TERMINAL = new Set(['queued', 'building', 'starting', 'health_check'])
 
@@ -315,12 +317,15 @@ export default function ProjectDetail() {
           {(
             [
               { id: 'overview', label: 'Overview', icon: <Globe size={14} /> },
+              { id: 'config', label: 'Configuration', icon: <SlidersHorizontal size={14} /> },
               { id: 'deployments', label: 'Deployments', icon: <History size={14} /> },
               { id: 'logs', label: 'Logs', icon: <FileText size={14} /> },
               { id: 'requests', label: 'Requests', icon: <Activity size={14} /> },
               { id: 'settings', label: 'Settings', icon: <SettingsIcon size={14} /> },
             ] as { id: Tab; label: string; icon: React.ReactNode }[]
-          ).map((t) => (
+          )
+            .filter((t) => t.id !== 'config' || project.kind !== 'stack')
+            .map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
@@ -339,6 +344,9 @@ export default function ProjectDetail() {
       <div className="min-h-0 flex-1 px-4 py-5 md:px-8">
         {tab === 'overview' ? (
           <Overview project={project} onDeploy={() => deploy.mutate()} canDeploy={canDeploy} />
+        ) : null}
+        {tab === 'config' ? (
+          <ConfigPanel scope="project" id={id} invalidateKeys={[['project', id], ['projects']]} />
         ) : null}
         {tab === 'deployments' ? (
           <div className="grid gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">

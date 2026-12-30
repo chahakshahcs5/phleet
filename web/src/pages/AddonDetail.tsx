@@ -21,6 +21,7 @@ import {
   Search,
   Server,
   ShieldAlert,
+  SlidersHorizontal,
   Smartphone,
   Square,
   Terminal,
@@ -30,12 +31,14 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
+import { ConfigPanel } from '../components/ConfigPanel'
 import { ConfirmDialog, Dialog } from '../components/Dialog'
+import { ExposureManagerCard } from '../components/ExposureManagerCard'
 import { PortExposureCard } from '../components/PortExposureCard'
 import { Badge, Button, Card, DeployBadge, KeyValue, PageLoader, Spinner, cn } from '../components/ui'
 import { ago, bytes, time } from '../lib/format'
 
-type Tab = 'overview' | 'console' | 'backups' | 'logs'
+type Tab = 'overview' | 'config' | 'console' | 'backups' | 'logs'
 
 const label = 'text-[10px] font-medium tracking-widest text-zinc-500 uppercase'
 const input =
@@ -302,6 +305,7 @@ export default function AddonDetail() {
           {(
             [
               { id: 'overview', label: 'Overview', icon: kindIcon(addon.kind) },
+              { id: 'config', label: 'Configuration', icon: <SlidersHorizontal size={14} /> },
               { id: 'console', label: 'Console', icon: <Terminal size={14} /> },
               { id: 'backups', label: 'Backups', icon: <HardDrive size={14} /> },
               { id: 'logs', label: 'Logs', icon: <RefreshCw size={14} /> },
@@ -441,6 +445,9 @@ export default function AddonDetail() {
             </Card>
 
             <PortExposureCard item={addon} invalidateKeys={[['addon', id], ['addons']]} />
+            {!addon.embedded ? (
+              <ExposureManagerCard scope="addon" item={addon} invalidateKeys={[['addon', id], ['addons']]} />
+            ) : null}
 
             <Card className="p-4 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -642,6 +649,10 @@ export default function AddonDetail() {
               </Button>
             </Card>
           </div>
+        ) : null}
+
+        {tab === 'config' ? (
+          <ConfigPanel scope="addon" id={id} invalidateKeys={[['addon', id], ['addons']]} />
         ) : null}
 
         {tab === 'console' ? (

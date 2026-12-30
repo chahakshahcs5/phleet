@@ -643,6 +643,26 @@ func (a *Agent) dispatch(ctx context.Context, env agentproto.Envelope) {
 			return
 		}
 		go a.handleProvisionAddon(req, a.addonEmitter())
+	case agentproto.TypeAddonConfigure:
+		var req agentproto.AddonConfigureRequest
+		if err := json.Unmarshal(env.Data, &req); err != nil {
+			a.fail(env, err)
+			return
+		}
+		go func() {
+			err := a.handleConfigureAddon(req.Spec, a.addonEmitter())
+			a.complete(env, agentproto.Empty{}, err)
+		}()
+	case agentproto.TypeAddonPorts:
+		var req agentproto.AddonPortsRequest
+		if err := json.Unmarshal(env.Data, &req); err != nil {
+			a.fail(env, err)
+			return
+		}
+		go func() {
+			err := a.handleAddonPorts(req)
+			a.complete(env, agentproto.Empty{}, err)
+		}()
 	case agentproto.TypeAddonControl:
 		var req agentproto.AddonControlRequest
 		if err := json.Unmarshal(env.Data, &req); err != nil {
@@ -980,26 +1000,26 @@ func probeCaps() map[string]any {
 		"root":             os.Geteuid() == 0,
 		"deviceRoot":       detectDeviceRoot(),
 		"ruriHelper":       ruridSocketAvailable(),
-		"termux":          termux,
-		"userland":        userland,
-		"android":         android,
-		"pkgManager":      manager,
-		"pkgInstall":      pkgInstall,
-		"ip":              primaryIPv4(),
-		"sshPort":         sshPort(),
-		"termuxApi":       found["termux-battery-status"],
-		"adb":             found["adb"],
-		"pkg":             hasPkg,
+		"termux":           termux,
+		"userland":         userland,
+		"android":          android,
+		"pkgManager":       manager,
+		"pkgInstall":       pkgInstall,
+		"ip":               primaryIPv4(),
+		"sshPort":          sshPort(),
+		"termuxApi":        found["termux-battery-status"],
+		"adb":              found["adb"],
+		"pkg":              hasPkg,
 		"tools":            found,
 		"engines":          installed,
 		"containerRuntime": containerRT,
-		"thermalZones":    thermal,
-		"battery":         batteryErr == nil,
-		"chargeControl":   fileExists("/sys/class/power_supply/battery/input_current_limit"),
-		"cpus":            runtime.NumCPU(),
-		"home":            home,
-		"updatePubPinned": updatePubPinned(filepath.Join(home, ".phleet", "update.pub")),
-		"runsvdirCount":   countRunsvdirProcesses(),
+		"thermalZones":     thermal,
+		"battery":          batteryErr == nil,
+		"chargeControl":    fileExists("/sys/class/power_supply/battery/input_current_limit"),
+		"cpus":             runtime.NumCPU(),
+		"home":             home,
+		"updatePubPinned":  updatePubPinned(filepath.Join(home, ".phleet", "update.pub")),
+		"runsvdirCount":    countRunsvdirProcesses(),
 		// The agent understands hello.ack and can persist a per-device token.
 		"deviceTokens": true,
 	}

@@ -433,6 +433,18 @@ The first wave is deliberately single-binary and phone-friendly:
 Each service has an Overview page (URL, phone, port, data directory, version, placement), runtime **Logs**, and
 **Backups** with create/download/restore. Open the URL after install to finish the app's own first-run setup.
 
+**Project config files.** The project **Configuration** tab edits environment variables and managed files (rendered
+per placement with `.Port`, `.DataDir`, `.Hostname`, `.Env.<KEY>`, and written into each new release before build and
+start). Save, then Deploy to apply.
+
+**Configuration from the panel.** Services and addons have a **Configuration** tab for schema-driven options (for
+example a DNS resolver's upstreams, PostgreSQL tuning or Redis persistence), environment variables, managed config
+files such as `Caddyfile`/`Corefile`/`prometheus.yml`/`redis.conf`, and an admin-only start-command override. Changes
+are validated and previewed before being applied atomically on the phone; the agent restarts the process, verifies
+health, and rolls back files and process on failure. The Overview page also supports **additional exposures**: extra
+TCP/UDP ports (for example DNS on 5353) and TLS SNI+ALPN routes on 443 with dynamic tunnel-gate port leasing. See
+[docs/configuration-and-exposures.md](docs/configuration-and-exposures.md).
+
 Services and addons are separate sections but share the same supervisor, port allocator, bridge, tunnel router,
 backups and alerting. A service is the app; an addon is what an app depends on.
 

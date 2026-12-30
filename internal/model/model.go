@@ -119,6 +119,7 @@ type Project struct {
 	StackOrder       int    `json:"stackOrder,omitempty"`
 	WebhookSecretEnc string `json:"-"`
 	EnvEnc           string `json:"-"`
+	ConfigEnc        string `json:"-"`
 	CreatedAt        int64  `json:"createdAt"`
 }
 
@@ -199,6 +200,28 @@ type Addon struct {
 	UsageCheckedAt    int64  `json:"usageCheckedAt,omitempty"`
 	CreatedAt         int64  `json:"createdAt"`
 	UpdatedAt         int64  `json:"updatedAt"`
+}
+
+// AddonExposure is an additional public endpoint for an addon or service: a raw
+// TCP/UDP port or a TLS SNI+ALPN route on :443. The addon's original single
+// public port fields remain the default exposure for backward compatibility.
+type AddonExposure struct {
+	ID          string `json:"id"`
+	AddonID     string `json:"addonId"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"` // port | tls
+	Protocol    string `json:"protocol,omitempty"`
+	TargetPort  int    `json:"targetPort"`
+	PublicPort  int    `json:"publicPort"`
+	BindIP      string `json:"bindIp,omitempty"`
+	BridgePort  int    `json:"bridgePort"`
+	Domain      string `json:"domain,omitempty"`
+	ALPN        string `json:"alpn,omitempty"`
+	TLSMode     string `json:"tlsMode,omitempty"`
+	IPAllowlist string `json:"ipAllowlist,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	CreatedAt   int64  `json:"createdAt"`
+	UpdatedAt   int64  `json:"updatedAt"`
 }
 
 // AddonPlacement is where an addon instance lives. Unlike a stateless app this

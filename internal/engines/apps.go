@@ -46,6 +46,8 @@ func buildService(spec svccatalog.Spec) *Engine {
 		Runtime:       runtime,
 		COOPCOEP:      spec.COOPCOEP,
 		ExtraPorts:    extraPorts,
+		ConfigFields:  spec.ConfigFields,
+		ConfigFiles:   spec.ConfigFiles,
 		Ingress:       !spec.NoIngress,
 		Requires:      spec.Requires,
 		Binaries:      spec.Binaries,
@@ -100,6 +102,7 @@ func adaptParams(fn func(svccatalog.Params) string) func(Params) string {
 			Port:     p.Port,
 			User:     p.User,
 			Password: p.Password,
+			Options:  p.Options,
 		})
 	}
 }

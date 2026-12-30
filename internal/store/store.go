@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS projects (
   hostname    TEXT NOT NULL DEFAULT '',
   custom_hostname TEXT NOT NULL DEFAULT '',
   env_enc     TEXT NOT NULL DEFAULT '',
+  config_enc  TEXT NOT NULL DEFAULT '',
   selector    TEXT NOT NULL DEFAULT '',
   replicas    INTEGER NOT NULL DEFAULT 1,
   pinned_server TEXT NOT NULL DEFAULT '',
@@ -253,6 +254,26 @@ CREATE TABLE IF NOT EXISTS addons (
 );
 CREATE INDEX IF NOT EXISTS idx_addons_owner ON addons(owner_project_id);
 CREATE INDEX IF NOT EXISTS idx_addons_hostname ON addons(hostname);
+
+CREATE TABLE IF NOT EXISTS addon_exposures (
+  id           TEXT PRIMARY KEY,
+  addon_id     TEXT NOT NULL,
+  name         TEXT NOT NULL DEFAULT '',
+  kind         TEXT NOT NULL DEFAULT 'port',
+  protocol     TEXT NOT NULL DEFAULT 'tcp',
+  target_port  INTEGER NOT NULL DEFAULT 0,
+  public_port  INTEGER NOT NULL DEFAULT 0,
+  bind_ip      TEXT NOT NULL DEFAULT '',
+  bridge_port  INTEGER NOT NULL DEFAULT 0,
+  domain       TEXT NOT NULL DEFAULT '',
+  alpn         TEXT NOT NULL DEFAULT '',
+  tls_mode     TEXT NOT NULL DEFAULT '',
+  ip_allowlist TEXT NOT NULL DEFAULT '',
+  enabled      INTEGER NOT NULL DEFAULT 1,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_addon_exposures_addon ON addon_exposures(addon_id);
 
 CREATE TABLE IF NOT EXISTS addon_placements (
   addon_id   TEXT NOT NULL,
@@ -469,6 +490,7 @@ func Open(path string) (*Store, error) {
 	// Migrate phase-1 databases in place.
 	migrations := []struct{ table, column, decl string }{
 		{"projects", "env_enc", "TEXT NOT NULL DEFAULT ''"},
+		{"projects", "config_enc", "TEXT NOT NULL DEFAULT ''"},
 		{"projects", "selector", "TEXT NOT NULL DEFAULT ''"},
 		{"projects", "replicas", "INTEGER NOT NULL DEFAULT 1"},
 		{"projects", "pinned_server", "TEXT NOT NULL DEFAULT ''"},

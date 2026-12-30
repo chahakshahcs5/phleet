@@ -85,6 +85,13 @@ func (s *Store) RenameAddon(id, name string) error {
 	return err
 }
 
+// SetAddonConfig stores the encrypted workload configuration for an addon or
+// service without touching its running state.
+func (s *Store) SetAddonConfig(id, configEnc string) error {
+	_, err := s.db.Exec(`UPDATE addons SET config_enc=?, updated_at=? WHERE id=?`, configEnc, now(), id)
+	return err
+}
+
 func (s *Store) SetAddonLease(id string, until int64) error {
 	_, err := s.db.Exec(`UPDATE addons SET lease_until=?, updated_at=? WHERE id=?`, until, now(), id)
 	return err
@@ -141,6 +148,7 @@ func (s *Store) DeleteAddon(id string) error {
 	defer tx.Rollback()
 	for _, q := range []string{
 		`DELETE FROM addon_logs WHERE addon_id=?`,
+		`DELETE FROM addon_exposures WHERE addon_id=?`,
 		`DELETE FROM addon_placements WHERE addon_id=?`,
 		`DELETE FROM addon_bindings WHERE addon_id=?`,
 		`DELETE FROM addon_relays WHERE addon_id=?`,
@@ -263,7 +271,8 @@ func (s *Store) UsedRelayPorts(serverID string) (map[int]bool, error) {
 
 // UsedBridgePorts returns the control-plane loopback ports for addons.
 func (s *Store) UsedBridgePorts() (map[int]bool, error) {
-	rows, err := s.db.Query(`SELECT bridge_port FROM addons WHERE bridge_port>0`)
+	rows, err := s.db.Query(`SELECT bridge_port FROM addons WHERE bridge_port>0
+UNION SELECT bridge_port FROM addon_exposures WHERE bridge_port>0`)
 	if err != nil {
 		return nil, err
 	}

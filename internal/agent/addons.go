@@ -214,7 +214,27 @@ func paramsForSpec(spec agentproto.AddonSpec) engines.Params {
 		User: spec.User, Password: spec.Password, Database: spec.Database,
 		Superuser: spec.Superuser, SuperPassword: spec.SuperPassword,
 		ReplicaUser: spec.ReplicaUser, ReplicaPass: spec.ReplicaPass,
+		Slug: spec.Slug, Name: spec.Name, AddonID: spec.AddonID,
 	}
+}
+
+// mergeStringMaps returns a new map with later sources overriding earlier
+// entries. Nil maps are treated as empty.
+func mergeStringMaps(maps ...map[string]string) map[string]string {
+	total := 0
+	for _, m := range maps {
+		total += len(m)
+	}
+	if total == 0 {
+		return nil
+	}
+	out := make(map[string]string, total)
+	for _, m := range maps {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // handleProvisionAddon installs the engine if needed, initialises the data
@@ -342,6 +362,14 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		}
 	}
 
+	params := paramsForSpec(spec)
+	plan, perr := engines.BuildConfigPlan(eng, params, spec.Config)
+	if perr != nil {
+		fail("invalid configuration: " + perr.Error())
+		return
+	}
+	params = plan.Params
+
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		fail("cannot create data directory: " + err.Error())
 		return
@@ -357,7 +385,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		_ = os.Remove(filepath.Join(a.appBase(spec.Slug), "logs", "app.log"))
 		if spec.Role == "standby" {
 			logf("cloning %s from the primary into %s", eng.Name, dir)
-			script := eng.StandbyInit(paramsForSpec(spec), engines.Primary{
+			script := eng.StandbyInit(params, engines.Primary{
 				Host: spec.PrimaryHost, Port: spec.PrimaryPort,
 				User: spec.ReplicaUser, Password: spec.ReplicaPass,
 			})
@@ -370,7 +398,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 			}
 		} else {
 			logf("initialising %s in %s", eng.Name, dir)
-			if script := eng.Init(paramsForSpec(spec)); script != "" {
+			if script := eng.Init(params); script != "" {
 				if err := a.runCommand(ctx, dir, a.shPath, []string{"-c", script}, os.Environ(), func(line string) {
 					logf("init: %s", line)
 				}); err != nil {
@@ -388,20 +416,24 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		logf("reusing existing data directory %s", dir)
 	}
 
-	params := paramsForSpec(spec)
+	// Managed configuration files are rendered on every start so edits made
+	// through the panel survive a reprovision or phone reboot.
+	if len(plan.Files) > 0 {
+		if err := engines.WriteConfigFiles(dir, plan.Files); err != nil {
+			fail("cannot write config files: " + err.Error())
+			return
+		}
+	}
+
 	lagCmd := ""
 	if spec.Role != "standby" {
 		lagCmd = engines.LagCommand(eng.ID, params)
 	}
-	var extraPorts []int
-	for _, ep := range eng.ExtraPorts {
-		if ep.Port > 0 {
-			extraPorts = append(extraPorts, ep.Port)
-		}
-	}
+	extraPorts := mergeExtraPorts(eng, spec.ExtraPorts)
 	appSpec := AppSpec{
 		Name:          spec.Name,
 		Slug:          spec.Slug,
+		AddonID:       spec.AddonID,
 		Kind:          enginesKind(eng),
 		Addon:         true,
 		Embedded:      eng.Embedded,
@@ -410,7 +442,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		Port:          spec.Port,
 		ContainerPort: eng.ContainerPort,
 		ExtraPorts:    extraPorts,
-		StartCmd:      eng.Run(params),
+		StartCmd:      plan.Command,
 		HealthCmd:     eng.Health(params),
 		LagCmd:        lagCmd,
 		LeaseSeconds:  spec.LeaseSeconds,
@@ -418,7 +450,8 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		DataDir:       dir,
 		StopSignal:    eng.StopSignal,
 		StopTimeout:   eng.StopTimeout,
-		Env:           spec.Env,
+		Env:           mergeStringMaps(spec.Env, plan.Env),
+		Config:        spec.Config,
 		DeployStatus:  "starting",
 		UpdatedAt:     time.Now().Unix(),
 	}
@@ -464,6 +497,47 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 	a.saveApps()
 	status("running", "")
 	logf("%s is ready on port %d", eng.Name, spec.Port)
+}
+
+// mergeExtraPorts returns the de-duplicated union of an engine's declared
+// extra ports and any exposure target ports configured on the control plane.
+func mergeExtraPorts(eng *engines.Engine, extra []int) []int {
+	seen := map[int]bool{}
+	out := make([]int, 0, len(extra)+len(eng.ExtraPorts))
+	add := func(p int) {
+		if p > 0 && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	for _, ep := range eng.ExtraPorts {
+		add(ep.Port)
+	}
+	for _, p := range extra {
+		add(p)
+	}
+	return out
+}
+
+// handleAddonPorts updates the set of loopback ports allowed through the data
+// tunnel for an installed workload. No process restart is required.
+func (a *Agent) handleAddonPorts(req agentproto.AddonPortsRequest) error {
+	if !slugRe.MatchString(req.Slug) {
+		return errors.New("invalid slug")
+	}
+	a.appsMu.Lock()
+	p := a.apps[req.Slug]
+	a.appsMu.Unlock()
+	if p == nil {
+		return fmt.Errorf("app %q is not installed", req.Slug)
+	}
+	p.mu.Lock()
+	ports := append([]int(nil), req.ExtraPorts...)
+	p.spec.ExtraPorts = ports
+	p.mu.Unlock()
+	a.saveApps()
+	a.log.Info("updated workload extra ports", "slug", req.Slug, "ports", len(ports))
+	return nil
 }
 
 func enginesKind(e *engines.Engine) string {

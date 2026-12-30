@@ -400,6 +400,41 @@ export interface Addon {
   publicEndpoint?: string
 }
 
+export interface AddonExposure {
+  id: string
+  addonId: string
+  name: string
+  kind: 'port' | 'tls' | string
+  protocol?: string
+  targetPort: number
+  publicPort: number
+  bindIp?: string
+  bridgePort: number
+  domain?: string
+  alpn?: string
+  tlsMode?: string
+  ipAllowlist?: string
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+  endpoint?: string
+  active: boolean
+}
+
+export interface ExposureInput {
+  name?: string
+  kind?: 'port' | 'tls' | string
+  protocol?: string
+  targetPort?: number
+  publicPort?: number
+  bindIp?: string
+  domain?: string
+  alpn?: string
+  tlsMode?: string
+  ipAllowlist?: string
+  enabled?: boolean
+}
+
 export interface AddonConnection {
   env: Record<string, string>
   url: string
@@ -416,6 +451,72 @@ export interface AddonConnection {
 export interface AddonLog {
   ts: number
   line: string
+}
+
+export type ConfigFieldType = 'string' | 'text' | 'int' | 'bool' | 'select' | 'secret'
+
+export interface ConfigFieldOption {
+  value: string
+  label?: string
+}
+
+export interface ConfigField {
+  key: string
+  label: string
+  description?: string
+  type: ConfigFieldType
+  default?: string | number | boolean
+  options?: ConfigFieldOption[]
+  min?: number
+  max?: number
+  required?: boolean
+  placeholder?: string
+  envVar?: string
+  advanced?: boolean
+}
+
+export interface ConfigFileDef {
+  path: string
+  label?: string
+  description?: string
+  template: string
+  mode?: string
+}
+
+export interface RenderedConfigFile {
+  path: string
+  content: string
+  mode?: string
+  overridden?: boolean
+}
+
+export interface WorkloadConfig {
+  options?: Record<string, unknown>
+  env?: Record<string, string>
+  files?: Record<string, string>
+  command?: string
+}
+
+export interface WorkloadConfigPreview {
+  command: string
+  env?: Record<string, string>
+  files?: RenderedConfigFile[]
+}
+
+export interface WorkloadConfigView {
+  resourceType: 'addon' | 'service' | string
+  resourceId: string
+  engine: string
+  engineName: string
+  schema: ConfigField[]
+  schemaFiles: ConfigFileDef[]
+  config: WorkloadConfig
+  effectiveOptions: Record<string, unknown>
+  preview: WorkloadConfigPreview
+  previewError?: string
+  canApply: boolean
+  online: boolean
+  canOverrideCommand: boolean
 }
 
 export interface ServiceInput {

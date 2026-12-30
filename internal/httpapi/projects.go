@@ -736,13 +736,21 @@ func (s *Server) buildDeployRequest(p model.Project, pl model.Placement, ref, de
 	if err := s.injectAddonEnv(p, pl.ServerID, env); err != nil {
 		return agentproto.DeployRequest{}, err
 	}
+	projectCfg, err := s.decryptProjectConfig(p)
+	if err != nil {
+		return agentproto.DeployRequest{}, fmt.Errorf("cannot decrypt project config: %w", err)
+	}
+	configFiles, err := s.renderProjectConfigFiles(p, pl, env, projectCfg)
+	if err != nil {
+		return agentproto.DeployRequest{}, fmt.Errorf("project config files: %w", err)
+	}
 	migrateCmd, _, _, _, _, _, _ := s.st.GetProjectExtra(p.ID)
 	req := agentproto.DeployRequest{
 		DeploymentID: deploymentID, ProjectID: p.ID, Slug: p.Slug, Name: p.Name,
 		Kind: p.Kind, Ref: ref, Repo: repo, Branch: p.Branch, BuildCmd: p.BuildCmd, MigrateCmd: migrateCmd, StartCmd: p.StartCmd,
 		StaticDir: p.StaticDir, HealthPath: p.HealthPath, Port: pl.Port, SourcePath: sourcePath,
 		ArtifactURL: artifactURL, ArtifactSHA256: artifactSHA256,
-		GitAuth: gitAuth, Env: env, Secrets: secretFiles, KeepReleases: 5, RestartPolicy: "always",
+		GitAuth: gitAuth, Env: env, Secrets: secretFiles, Files: configFiles, KeepReleases: 5, RestartPolicy: "always",
 	}
 	if p.Kind == "worker" {
 		// A worker has no listener; an HTTP health path would always fail.

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"phleet/internal/agentproto"
+	"phleet/internal/engines"
 )
 
 const deployTimeout = 15 * time.Minute
@@ -232,6 +233,15 @@ func (a *Agent) handleDeploy(ctx context.Context, req agentproto.DeployRequest, 
 					logf("commit %s", commitSHA)
 				}
 			}
+		}
+	}
+
+	if len(req.Files) > 0 {
+		logf("writing %d managed config file(s)", len(req.Files))
+		if err := engines.WriteConfigFiles(releaseDir, req.Files); err != nil {
+			_ = os.RemoveAll(releaseDir)
+			fail("config files: " + err.Error())
+			return
 		}
 	}
 

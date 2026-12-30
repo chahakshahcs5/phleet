@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"phleet/internal/agentproto"
+	"phleet/internal/enginecfg"
 )
 
 const (
@@ -48,6 +49,7 @@ var releaseRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 type AppSpec struct {
 	Name     string `json:"name"`
 	Slug     string `json:"slug"`
+	AddonID  string `json:"addonId,omitempty"`
 	Kind     string `json:"kind,omitempty"`
 	Addon    bool   `json:"addon,omitempty"`
 	Embedded bool   `json:"embedded,omitempty"`
@@ -81,7 +83,11 @@ type AppSpec struct {
 	DeployStatus string            `json:"deployStatus,omitempty"`
 	StopSignal   string            `json:"stopSignal,omitempty"`
 	StopTimeout  int               `json:"stopTimeout,omitempty"`
-	UpdatedAt    int64             `json:"updatedAt"`
+	// Config is kept in apps.json so the applied configuration is visible in
+	// backups of the device state and future reconcile loops know what was
+	// last rendered.
+	Config    enginecfg.WorkloadConfig `json:"config,omitempty"`
+	UpdatedAt int64                    `json:"updatedAt"`
 }
 
 type appProcess struct {

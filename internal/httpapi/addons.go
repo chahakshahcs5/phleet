@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	"phleet/internal/agentproto"
+	"phleet/internal/enginecfg"
 	"phleet/internal/engines"
 	"phleet/internal/model"
 	"phleet/internal/secrets"
@@ -245,6 +246,7 @@ func addonParams(a model.Addon, c addonCreds) engines.Params {
 		User: c.User, Password: c.Password, Database: c.Database,
 		Superuser: c.Superuser, SuperPassword: c.SuperPassword,
 		ReplicaUser: c.ReplicaUser, ReplicaPass: c.ReplicaPass,
+		Slug: a.Slug, Name: a.Name, AddonID: a.ID,
 	}
 }
 
@@ -259,21 +261,26 @@ func addonFile(a model.Addon) string {
 	return path.Join(a.DataDir, a.Slug+ext)
 }
 
-// serviceEnv decrypts the extra environment stored for a service (for example
-// the DATABASE_URL of the PostgreSQL addon it uses).
-func (s *Server) serviceEnv(a model.Addon) map[string]string {
+// addonWorkloadConfig decrypts the workload configuration stored for an addon
+// or service. Older rows stored a bare service environment map; DecodeStored
+// upgrades those transparently.
+func (s *Server) addonWorkloadConfig(a model.Addon) (enginecfg.WorkloadConfig, error) {
 	if a.ConfigEnc == "" {
-		return nil
+		return enginecfg.WorkloadConfig{}, nil
 	}
 	raw, err := secrets.Decrypt(s.cfg.SessionKey, a.ConfigEnc)
 	if err != nil {
-		return nil
+		return enginecfg.WorkloadConfig{}, err
 	}
-	var env map[string]string
-	if json.Unmarshal(raw, &env) != nil {
-		return nil
+	return enginecfg.DecodeStored(raw)
+}
+
+func (s *Server) encryptWorkloadConfig(cfg enginecfg.WorkloadConfig) (string, error) {
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return "", err
 	}
-	return env
+	return secrets.Encrypt(s.cfg.SessionKey, raw)
 }
 
 func (s *Server) decryptAddonCreds(a model.Addon) (addonCreds, error) {
@@ -521,6 +528,11 @@ func (s *Server) provisionAddonPlacement(a model.Addon, pl model.AddonPlacement)
 	if !standby {
 		leaseSeconds = leaseSecondsFor(a)
 	}
+	cfg, err := s.addonWorkloadConfig(a)
+	if err != nil {
+		_ = s.st.UpdateAddonPlacementStatus(a.ID, pl.ServerID, "pending", 0, 0, err.Error())
+		return err
+	}
 	spec := agentproto.AddonSpec{
 		AddonID: a.ID, Slug: a.Slug, Name: a.Name, Engine: a.Engine, Kind: a.Kind,
 		Role: role, Epoch: a.Epoch, Port: pl.Port, DataDir: dataDir, File: addonFileAt(a, dataDir, standby),
@@ -531,7 +543,9 @@ func (s *Server) provisionAddonPlacement(a model.Addon, pl model.AddonPlacement)
 		RelayPort:    relayPort,
 		LeaseSeconds: leaseSeconds,
 		SizeLimitMB:  a.SizeLimitMB,
-		Env:          s.serviceEnv(a),
+		ExtraPorts:   s.addonExtraPortTargets(a),
+		Env:          cfg.Env,
+		Config:       cfg,
 	}
 	if err := s.hub.Send(pl.ServerID, agentproto.TypeAddonProvision, spec); err != nil {
 		_ = s.st.UpdateAddonPlacementStatus(a.ID, pl.ServerID, "pending", 0, 0, err.Error())
@@ -824,13 +838,8 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 		return
 	}
 	configEnc := ""
-	if service && len(body.Env) > 0 {
-		raw, err := json.Marshal(body.Env)
-		if err != nil {
-			apiErr(w, 500, err)
-			return
-		}
-		configEnc, err = secrets.Encrypt(s.cfg.SessionKey, raw)
+	if len(body.Env) > 0 {
+		configEnc, err = s.encryptWorkloadConfig(enginecfg.WorkloadConfig{Env: body.Env})
 		if err != nil {
 			apiErr(w, 500, err)
 			return
@@ -982,9 +991,7 @@ func (s *Server) runAddonAction(ctx context.Context, a model.Addon, action strin
 		_ = s.st.SetAddonDesired(a.ID, "running")
 		_ = s.st.SetAddonStatus(a.ID, "running", "")
 		_ = s.st.UpdateAddonPlacementStatus(a.ID, a.PinnedServer, "running", 0, 0, "")
-		if s.bridges != nil {
-			_ = s.bridges.start(a)
-		}
+		s.startAddonBridges(a)
 	}
 	return okCount, nil
 }
@@ -1019,6 +1026,14 @@ func (s *Server) deleteAddon(ctx context.Context, a model.Addon, purge bool) err
 	if s.bridges != nil {
 		s.bridges.stop(a.ID)
 	}
+	exposures, _ := s.st.ListAddonExposures(a.ID)
+	hadTLSExposure := false
+	for _, e := range exposures {
+		if e.Kind == "tls" {
+			hadTLSExposure = true
+		}
+		s.releaseExposureLease(e)
+	}
 	if a.PublicPort > 0 {
 		s.releaseUnusedAddonPort(a.ID, addonPublicProto(a), a.PublicPort)
 	}
@@ -1046,7 +1061,12 @@ func (s *Server) deleteAddon(ctx context.Context, a model.Addon, purge bool) err
 	if err := s.st.DeleteAddon(a.ID); err != nil {
 		return err
 	}
-	if a.PublicExposed || a.PublicPort > 0 {
+	if hadTLSExposure {
+		if gerr := s.syncTunnelGateTLSRoutes(); gerr != nil {
+			s.log.Warn("sync tunnel-gate tls routes after addon delete", "addon", a.Slug, "err", gerr)
+		}
+	}
+	if a.PublicExposed || a.PublicPort > 0 || len(exposures) > 0 {
 		s.syncTunnelClient()
 	}
 	_, _ = s.st.ResolveAlert("addon:" + a.ID)
@@ -1646,7 +1666,7 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 	}
 	if bridgeChanged && s.bridges != nil {
 		if a.Status != "stopped" {
-			_ = s.bridges.restart(a)
+			s.startAddonBridges(a)
 		}
 		s.syncTunnelClient()
 		_ = s.st.AddEvent("ui", "addon.exposure", a.ID, fmt.Sprintf("public=%t proto=%s port=%d target=%d allowlist=%s", a.PublicExposed, addonPublicProto(a), addonPublicPort(a), addonTargetPort(a), a.PublicIPAllowlist))

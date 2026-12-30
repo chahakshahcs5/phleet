@@ -172,6 +172,41 @@ func (s *Server) otherAddonHoldsPort(excludeID, proto string, port int, wantBind
 			}
 		}
 	}
+	if exposures, err := s.st.ListAllAddonExposures(); err == nil {
+		for _, e := range exposures {
+			if e.Kind != "port" || !e.Enabled || e.AddonID == excludeID || e.PublicPort != port {
+				continue
+			}
+			hasProto := false
+			for _, p := range addonProtocols(e.Protocol) {
+				if p == proto {
+					hasProto = true
+					break
+				}
+			}
+			if !hasProto {
+				continue
+			}
+			if wantBindIP == "" {
+				return true
+			}
+			otherIPs, _ := parseAddonBindIPs(e.BindIP)
+			if len(otherIPs) > 0 && otherIPs[0] != "" && len(wantIPs) > 0 && wantIPs[0] != "" {
+				conflict := false
+				for _, a := range wantIPs {
+					for _, b := range otherIPs {
+						if a == b {
+							conflict = true
+							break
+						}
+					}
+				}
+				if !conflict {
+					return true
+				}
+			}
+		}
+	}
 	return false
 }
 
@@ -239,6 +274,31 @@ func (s *Server) inUseBindIPsForPort(excludeID, proto string, port int) ([]strin
 			if ip != "" && !seen[ip] {
 				seen[ip] = true
 				used = append(used, ip)
+			}
+		}
+	}
+	if exposures, err := s.st.ListAllAddonExposures(); err == nil {
+		for _, e := range exposures {
+			if e.Kind != "port" || !e.Enabled || e.AddonID == excludeID || e.PublicPort != port {
+				continue
+			}
+			overlap := false
+			for _, p := range addonProtocols(e.Protocol) {
+				if wantProtos[p] {
+					overlap = true
+					break
+				}
+			}
+			if !overlap {
+				continue
+			}
+			anyOther = true
+			ips, _ := parseAddonBindIPs(e.BindIP)
+			for _, ip := range ips {
+				if ip != "" && !seen[ip] {
+					seen[ip] = true
+					used = append(used, ip)
+				}
 			}
 		}
 	}

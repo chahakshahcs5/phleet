@@ -4,7 +4,11 @@
 // and a session id.
 package agentproto
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"phleet/internal/enginecfg"
+)
 
 const (
 	TypeHello        = "hello"
@@ -36,6 +40,8 @@ const (
 	TypeAppRestore    = "app.restore"
 
 	TypeAddonProvision = "addon.provision"
+	TypeAddonConfigure = "addon.configure"
+	TypeAddonPorts     = "addon.ports"
 	TypeAddonControl   = "addon.control"
 	TypeAddonBackup    = "addon.backup"
 	TypeAddonRestore   = "addon.restore"
@@ -288,29 +294,30 @@ type GitAuth struct {
 }
 
 type DeployRequest struct {
-	DeploymentID  string            `json:"deploymentId"`
-	ProjectID     string            `json:"projectId"`
-	Slug          string            `json:"slug"`
-	Name          string            `json:"name"`
-	Kind          string            `json:"kind,omitempty"`
-	Ref           string            `json:"ref,omitempty"`
-	Repo          string            `json:"repo"`
-	Branch        string            `json:"branch"`
-	GitAuth       GitAuth           `json:"gitAuth,omitempty"`
-	BuildCmd      string            `json:"buildCmd"`
-	MigrateCmd    string            `json:"migrateCmd,omitempty"`
-	StartCmd      string            `json:"startCmd"`
-	StaticDir     string            `json:"staticDir,omitempty"`
-	HealthPath     string            `json:"healthPath"`
-	Port           int               `json:"port"`
-	SourcePath     string            `json:"sourcePath,omitempty"`
-	ArtifactURL    string            `json:"artifactUrl,omitempty"`
-	ArtifactSHA256 string            `json:"artifactSha256,omitempty"`
-	Theme          string            `json:"theme,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
-	Secrets       map[string]string `json:"secrets,omitempty"`
-	KeepReleases  int               `json:"keepReleases"`
-	RestartPolicy string            `json:"restartPolicy,omitempty"`
+	DeploymentID   string                   `json:"deploymentId"`
+	ProjectID      string                   `json:"projectId"`
+	Slug           string                   `json:"slug"`
+	Name           string                   `json:"name"`
+	Kind           string                   `json:"kind,omitempty"`
+	Ref            string                   `json:"ref,omitempty"`
+	Repo           string                   `json:"repo"`
+	Branch         string                   `json:"branch"`
+	GitAuth        GitAuth                  `json:"gitAuth,omitempty"`
+	BuildCmd       string                   `json:"buildCmd"`
+	MigrateCmd     string                   `json:"migrateCmd,omitempty"`
+	StartCmd       string                   `json:"startCmd"`
+	StaticDir      string                   `json:"staticDir,omitempty"`
+	HealthPath     string                   `json:"healthPath"`
+	Port           int                      `json:"port"`
+	SourcePath     string                   `json:"sourcePath,omitempty"`
+	ArtifactURL    string                   `json:"artifactUrl,omitempty"`
+	ArtifactSHA256 string                   `json:"artifactSha256,omitempty"`
+	Theme          string                   `json:"theme,omitempty"`
+	Env            map[string]string        `json:"env,omitempty"`
+	Secrets        map[string]string        `json:"secrets,omitempty"`
+	Files          []enginecfg.RenderedFile `json:"files,omitempty"`
+	KeepReleases   int                      `json:"keepReleases"`
+	RestartPolicy  string                   `json:"restartPolicy,omitempty"`
 }
 
 type DeployEvent struct {
@@ -369,29 +376,52 @@ type AppReleasesResponse struct {
 // AddonSpec is a self-contained provisioning plan. The agent owns execution so
 // a sleeping control plane cannot leave a half-built database behind.
 type AddonSpec struct {
-	AddonID       string            `json:"addonId"`
-	Slug          string            `json:"slug"`
-	Name          string            `json:"name"`
-	Engine        string            `json:"engine"`
-	Kind          string            `json:"kind"`
-	Role          string            `json:"role,omitempty"` // primary | standby
-	Epoch         int               `json:"epoch,omitempty"`
-	Port          int               `json:"port"`
-	DataDir       string            `json:"dataDir"`
-	File          string            `json:"file,omitempty"`
-	User          string            `json:"user"`
-	Password      string            `json:"password"`
-	Database      string            `json:"database"`
-	Superuser     string            `json:"superuser"`
-	SuperPassword string            `json:"superPassword"`
-	ReplicaUser   string            `json:"replicaUser,omitempty"`
-	ReplicaPass   string            `json:"replicaPass,omitempty"`
-	PrimaryHost   string            `json:"primaryHost,omitempty"`
-	PrimaryPort   int               `json:"primaryPort,omitempty"`
-	RelayPort     int               `json:"relayPort,omitempty"`
-	LeaseSeconds  int               `json:"leaseSeconds,omitempty"`
-	SizeLimitMB   int               `json:"sizeLimitMB,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
+	AddonID       string `json:"addonId"`
+	Slug          string `json:"slug"`
+	Name          string `json:"name"`
+	Engine        string `json:"engine"`
+	Kind          string `json:"kind"`
+	Role          string `json:"role,omitempty"` // primary | standby
+	Epoch         int    `json:"epoch,omitempty"`
+	Port          int    `json:"port"`
+	DataDir       string `json:"dataDir"`
+	File          string `json:"file,omitempty"`
+	User          string `json:"user"`
+	Password      string `json:"password"`
+	Database      string `json:"database"`
+	Superuser     string `json:"superuser"`
+	SuperPassword string `json:"superPassword"`
+	ReplicaUser   string `json:"replicaUser,omitempty"`
+	ReplicaPass   string `json:"replicaPass,omitempty"`
+	PrimaryHost   string `json:"primaryHost,omitempty"`
+	PrimaryPort   int    `json:"primaryPort,omitempty"`
+	RelayPort     int    `json:"relayPort,omitempty"`
+	LeaseSeconds  int    `json:"leaseSeconds,omitempty"`
+	SizeLimitMB   int    `json:"sizeLimitMB,omitempty"`
+	// ExtraPorts lists additional loopback ports this workload is allowed to
+	// expose through the data tunnel (engine ports plus configured exposures).
+	ExtraPorts []int             `json:"extraPorts,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	// Config is the structured workload configuration (options, env, managed
+	// files, optional command override) rendered by the shared enginecfg
+	// layer on the control plane and again defensively on the agent.
+	Config enginecfg.WorkloadConfig `json:"config,omitempty"`
+}
+
+// AddonConfigureRequest applies a new configuration to an existing addon or
+// service. The embedded spec is the same self-contained plan used for
+// provisioning, so the agent can render files and restart without calling
+// back to the control plane.
+type AddonConfigureRequest struct {
+	Spec AddonSpec `json:"spec"`
+}
+
+// AddonPortsRequest updates the loopback ports an installed workload may
+// expose without restarting it.
+type AddonPortsRequest struct {
+	AddonID    string `json:"addonId"`
+	Slug       string `json:"slug"`
+	ExtraPorts []int  `json:"extraPorts"`
 }
 
 // AddonRelaySpec asks an agent to expose a loopback facade for an addon. Apps

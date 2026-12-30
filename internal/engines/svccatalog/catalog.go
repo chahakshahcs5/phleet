@@ -4,7 +4,11 @@
 // import it without a cycle.
 package svccatalog
 
-import "strings"
+import (
+	"strings"
+
+	"phleet/internal/enginecfg"
+)
 
 // Params mirrors engines.Params for rendering shell snippets.
 type Params struct {
@@ -12,6 +16,9 @@ type Params struct {
 	Port     int
 	User     string
 	Password string
+	// Options carries resolved structured configuration values from the
+	// engine schema.
+	Options map[string]any
 }
 
 // InstallMode selects how a service's release artifact is unpacked.
@@ -94,8 +101,12 @@ type Spec struct {
 	HealthPath string
 	Artifact   Artifact
 	Container  *ContainerSpec
-	Init       func(Params) string
-	Run        func(Params) string
+	// ConfigFields/ConfigFiles expose runtime configuration to the UI. The
+	// same schema validates values and renders managed config files.
+	ConfigFields []enginecfg.ConfigField
+	ConfigFiles  []enginecfg.ConfigFile
+	Init         func(Params) string
+	Run          func(Params) string
 }
 
 var registry []Spec

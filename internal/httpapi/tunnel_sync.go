@@ -28,6 +28,14 @@ type tunnelRouteKey struct {
 	bindIP string
 }
 
+type tunnelTLSRoute struct {
+	Domains   []string `json:"domains"`
+	ALPN      string   `json:"alpn"`
+	Mode      string   `json:"mode,omitempty"`
+	Target    string   `json:"target"`
+	ManagedBy string   `json:"managedBy,omitempty"`
+}
+
 func parseAddonBindIPs(raw string) ([]string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -128,13 +136,81 @@ func (s *Server) syncTunnelClient() {
 			}
 		}
 	}
+	tlsMap := map[string]tunnelTLSRoute{}
+	if exposures, err := s.st.ListAllAddonExposures(); err == nil {
+		for _, e := range exposures {
+			if !e.Enabled || e.BridgePort <= 0 {
+				continue
+			}
+			addon, err := s.st.GetAddon(e.AddonID)
+			if err != nil {
+				continue
+			}
+			if eng, ok := engines.Get(addon.Engine); !ok || eng.Embedded {
+				continue
+			}
+			switch e.Kind {
+			case "tls":
+				dom := normalizeHost(e.Domain)
+				alpn := strings.ToLower(strings.TrimSpace(e.ALPN))
+				if dom == "" || alpn == "" {
+					continue
+				}
+				mode := strings.ToLower(strings.TrimSpace(e.TLSMode))
+				if mode == "" {
+					mode = "terminate"
+				}
+				tlsMap[dom+"|"+alpn] = tunnelTLSRoute{
+					Domains:   []string{dom},
+					ALPN:      alpn,
+					Mode:      mode,
+					Target:    fmt.Sprintf("127.0.0.1:%d", e.BridgePort),
+					ManagedBy: "phleet",
+				}
+			default:
+				if e.PublicPort <= 0 {
+					continue
+				}
+				tgt := fmt.Sprintf("127.0.0.1:%d", e.BridgePort)
+				bindIPs, berr := parseAddonBindIPs(e.BindIP)
+				if berr != nil {
+					bindIPs = []string{""}
+				}
+				for _, bip := range bindIPs {
+					key := tunnelRouteKey{port: e.PublicPort, bindIP: bip}
+					for _, pr := range addonProtocols(e.Protocol) {
+						switch pr {
+						case "tcp":
+							tcpMap[key] = tgt
+						case "udp":
+							udpMap[key] = tgt
+						}
+					}
+				}
+			}
+		}
+	}
+	tlsDesired := make([]tunnelTLSRoute, 0, len(tlsMap))
+	for _, rt := range tlsMap {
+		tlsDesired = append(tlsDesired, rt)
+	}
+	sort.Slice(tlsDesired, func(i, j int) bool {
+		di := strings.Join(tlsDesired[i].Domains, ",")
+		dj := strings.Join(tlsDesired[j].Domains, ",")
+		if di != dj {
+			return di < dj
+		}
+		return tlsDesired[i].ALPN < tlsDesired[j].ALPN
+	})
 
 	tcpRoutes := sortedTunnelRoutes(tcpMap)
 	udpRoutes := sortedTunnelRoutes(udpMap)
+	tlsRoutes := mergeTLSRoutes(doc["tls"], tlsDesired)
 
 	existingTCP := sortedTunnelRoutes(routesToMap(decodePortRoutes(doc["tcp"])))
 	existingUDP := sortedTunnelRoutes(routesToMap(decodePortRoutes(doc["udp"])))
-	if equalTunnelRoutes(existingTCP, tcpRoutes) && equalTunnelRoutes(existingUDP, udpRoutes) {
+	if equalTunnelRoutes(existingTCP, tcpRoutes) && equalTunnelRoutes(existingUDP, udpRoutes) &&
+		equalTLSRoutes(doc["tls"], tlsRoutes) {
 		return
 	}
 
@@ -147,6 +223,11 @@ func (s *Server) syncTunnelClient() {
 		doc["udp"] = udpRoutes
 	} else {
 		delete(doc, "udp")
+	}
+	if len(tlsRoutes) > 0 {
+		doc["tls"] = tlsRoutes
+	} else {
+		delete(doc, "tls")
 	}
 
 	out, err := json.MarshalIndent(doc, "", "  ")
@@ -162,7 +243,81 @@ func (s *Server) syncTunnelClient() {
 		s.log.Warn("write tunnel-client config", "path", path, "err", err)
 		return
 	}
-	s.log.Info("synced tunnel-client routes", "tcp", len(tcpRoutes), "udp", len(udpRoutes))
+	s.log.Info("synced tunnel-client routes", "tcp", len(tcpRoutes), "udp", len(udpRoutes), "tls", countManagedTLS(tlsRoutes))
+}
+
+// mergeTLSRoutes preserves manually authored tls routes (anything not tagged
+// managedBy=phleet) and replaces phleet-managed routes with the desired set.
+func mergeTLSRoutes(existingRaw any, desired []tunnelTLSRoute) []json.RawMessage {
+	var out []json.RawMessage
+	switch list := existingRaw.(type) {
+	case []any:
+		for _, item := range list {
+			b, err := json.Marshal(item)
+			if err != nil {
+				continue
+			}
+			var rt tunnelTLSRoute
+			if json.Unmarshal(b, &rt) == nil && rt.ManagedBy == "phleet" {
+				continue
+			}
+			out = append(out, b)
+		}
+	case []json.RawMessage:
+		for _, item := range list {
+			var rt tunnelTLSRoute
+			if json.Unmarshal(item, &rt) == nil && rt.ManagedBy == "phleet" {
+				continue
+			}
+			out = append(out, item)
+		}
+	}
+	for _, rt := range desired {
+		if b, err := json.Marshal(rt); err == nil {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+func canonicalJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func equalTLSRoutes(existingRaw any, desired []json.RawMessage) bool {
+	var existing []any
+	if existingRaw != nil {
+		b, err := json.Marshal(existingRaw)
+		if err == nil {
+			_ = json.Unmarshal(b, &existing)
+		}
+	}
+	var want []any
+	if len(desired) > 0 {
+		b, err := json.Marshal(desired)
+		if err == nil {
+			_ = json.Unmarshal(b, &want)
+		}
+	}
+	if len(existing) == 0 && len(want) == 0 {
+		return true
+	}
+	return canonicalJSON(existing) == canonicalJSON(want)
+}
+
+func countManagedTLS(routes []json.RawMessage) int {
+	n := 0
+	for _, raw := range routes {
+		var rt tunnelTLSRoute
+		if json.Unmarshal(raw, &rt) == nil && rt.ManagedBy == "phleet" {
+			n++
+		}
+	}
+	return n
 }
 
 func decodePortRoutes(v any) []tunnelPortRoute {

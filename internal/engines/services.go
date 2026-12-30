@@ -3,6 +3,8 @@ package engines
 import (
 	"fmt"
 	"strconv"
+
+	"phleet/internal/enginecfg"
 )
 
 // Additional addon engines. The original catalogue covered databases, caches
@@ -47,13 +49,30 @@ func init() {
 		StopSignal:  "TERM",
 		StopTimeout: 20,
 		RestoreStop: true,
-		Init:        mosquittoInit,
-		Run:         mosquittoRun,
-		Health:      func(Params) string { return "" },
-		PostStart:   func(Params) string { return "" },
-		Backup:      tarBackup,
-		Restore:     tarRestore,
-		Env:         mosquittoEnv,
+		ConfigFields: []enginecfg.ConfigField{
+			{Key: "allow_anonymous", Label: "Allow anonymous clients", Type: enginecfg.TypeBool, Default: true},
+			{Key: "persistence", Label: "Persist messages", Type: enginecfg.TypeBool, Default: true},
+			{Key: "autosave_interval", Label: "Autosave interval (s)", Type: enginecfg.TypeInt, Default: 60, Min: intPtr(0), Max: intPtr(86400)},
+		},
+		ConfigFiles: []enginecfg.ConfigFile{{
+			Path:        "mosquitto.conf",
+			Label:       "mosquitto.conf",
+			Description: "Managed Mosquitto broker configuration.",
+			Template: `listener <% .Port %> 127.0.0.1
+allow_anonymous <% if .Options.allow_anonymous %>true<% else %>false<% end %>
+persistence <% if .Options.persistence %>true<% else %>false<% end %>
+persistence_location <% .DataDir %>/
+autosave_interval <% .Options.autosave_interval %>
+log_dest stdout
+`,
+		}},
+		Init:      mosquittoInit,
+		Run:       mosquittoRun,
+		Health:    func(Params) string { return "" },
+		PostStart: func(Params) string { return "" },
+		Backup:    tarBackup,
+		Restore:   tarRestore,
+		Env:       mosquittoEnv,
 	}
 
 	registry["nats"] = &Engine{
@@ -317,13 +336,25 @@ func init() {
 		StopSignal:    "TERM",
 		StopTimeout:   30,
 		RestoreStop:   true,
-		Init:          prometheusInit,
-		Run:           prometheusRun,
-		Health:        httpHealth("/-/healthy"),
-		PostStart:     func(Params) string { return "" },
-		Backup:        tarBackup,
-		Restore:       tarRestore,
-		Env:           prometheusEnv,
+		ConfigFields: []enginecfg.ConfigField{
+			{Key: "scrape_interval", Label: "Default scrape interval", Type: enginecfg.TypeString, Default: "30s", Placeholder: "30s"},
+		},
+		ConfigFiles: []enginecfg.ConfigFile{{
+			Path:        "prometheus.yml",
+			Label:       "prometheus.yml",
+			Description: "Scrape configuration. Edit this file to add jobs and targets.",
+			Template: `global:
+  scrape_interval: <% .Options.scrape_interval %>
+scrape_configs: []
+`,
+		}},
+		Init:      prometheusInit,
+		Run:       prometheusRun,
+		Health:    httpHealth("/-/healthy"),
+		PostStart: func(Params) string { return "" },
+		Backup:    tarBackup,
+		Restore:   tarRestore,
+		Env:       prometheusEnv,
 		Install: staticInstall(staticBinary{
 			name:    "prometheus",
 			arm64:   "https://github.com/prometheus/prometheus/releases/download/v3.15.1/prometheus-3.15.1.linux-arm64.tar.gz",

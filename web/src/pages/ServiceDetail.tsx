@@ -9,6 +9,7 @@ import {
   Play,
   RotateCw,
   Save,
+  SlidersHorizontal,
   Square,
   Terminal,
   Trash2,
@@ -16,13 +17,15 @@ import {
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
+import { ConfigPanel } from '../components/ConfigPanel'
 import { ConfirmDialog, PromptDialog } from '../components/Dialog'
+import { ExposureManagerCard } from '../components/ExposureManagerCard'
 import { PortExposureCard } from '../components/PortExposureCard'
 import { Badge, Button, Card, DeployBadge, KeyValue, PageLoader, Spinner, cn } from '../components/ui'
 import { ago, bytes, time } from '../lib/format'
 import type { Backup } from '../types'
 
-type Tab = 'overview' | 'logs' | 'backups'
+type Tab = 'overview' | 'config' | 'logs' | 'backups'
 
 function serviceURL(raw?: string) {
   if (!raw) return ''
@@ -190,6 +193,7 @@ export default function ServiceDetail() {
           {(
             [
               { id: 'overview', label: 'Overview', icon: <HardDrive size={14} /> },
+              { id: 'config', label: 'Configuration', icon: <SlidersHorizontal size={14} /> },
               { id: 'logs', label: 'Logs', icon: <Terminal size={14} /> },
               { id: 'backups', label: 'Backups', icon: <Save size={14} /> },
             ] as { id: Tab; label: string; icon: React.ReactNode }[]
@@ -320,7 +324,14 @@ export default function ServiceDetail() {
             </div>
 
             <PortExposureCard item={service} invalidateKeys={[['service', id], ['services']]} />
+            {!service.embedded ? (
+              <ExposureManagerCard scope="service" item={service} invalidateKeys={[['service', id], ['services']]} />
+            ) : null}
           </div>
+        ) : null}
+
+        {tab === 'config' ? (
+          <ConfigPanel scope="service" id={id} invalidateKeys={[['service', id], ['services']]} />
         ) : null}
 
         {tab === 'logs' ? (

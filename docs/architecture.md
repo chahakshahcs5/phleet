@@ -87,6 +87,8 @@ Request/response is correlated by `id` → `replyTo`. Binary payloads (PTY chunk
 | `app.control` | CP → agent | start, stop, restart, rollback (previous or a named release), delete |
 | `app.releases` | CP → agent | list kept release directories for the rollback picker |
 | `addon.provision` | CP → agent | self-contained engine install + init + start plan |
+| `addon.configure` | CP → agent | render managed config files/env/command, restart, health-check, roll back on failure |
+| `addon.ports` | CP → agent | update the extra loopback ports allowed through the data tunnel |
 | `addon.control` | CP → agent | start, stop, restart, delete (optionally purge the data) |
 | `addon.backup` / `addon.restore` | CP → agent | engine-native dump/restore; the file moves over the authenticated HTTP API |
 | `addon.event` | agent → CP | provisioning, backup, restore logs and terminal status |

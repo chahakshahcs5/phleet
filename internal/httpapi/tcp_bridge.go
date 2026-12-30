@@ -13,9 +13,11 @@ import (
 	"phleet/internal/tunnel"
 )
 
-// tcpBridge exposes an addon or service on the control plane's loopback (and
-// optionally publicly with TCP, UDP, or both) so ordinary clients can use a
-// phone-hosted service without an inbound port on the phone.
+// tcpBridge exposes addons/services on the control plane's loopback (and
+// optionally publicly through tunnel-gate) so ordinary clients can reach a
+// phone-hosted workload without an inbound port. The addon's original single
+// public exposure is keyed by addon ID; additional configured exposures are
+// keyed by "x:<exposureID>".
 type tcpBridge struct {
 	s *Server
 
@@ -24,7 +26,9 @@ type tcpBridge struct {
 }
 
 type bridgeListener struct {
+	key        string
 	addonID    string
+	exposureID string
 	port       int
 	targetPort int
 	proto      string
@@ -39,10 +43,19 @@ func newTCPBridge(s *Server) *tcpBridge {
 	return &tcpBridge{s: s, listeners: map[string]*bridgeListener{}}
 }
 
+func exposureKey(id string) string { return "x:" + id }
+
 func (b *tcpBridge) active(addonID string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	_, ok := b.listeners[addonID]
+	return ok
+}
+
+func (b *tcpBridge) activeExposure(exposureID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, ok := b.listeners[exposureKey(exposureID)]
 	return ok
 }
 
@@ -51,26 +64,40 @@ func (b *tcpBridge) syncAll() {
 	if err != nil {
 		return
 	}
+	byID := make(map[string]model.Addon, len(addons))
 	seen := map[string]bool{}
 	for _, a := range addons {
+		byID[a.ID] = a
 		if eng, ok := engines.Get(a.Engine); !ok || eng.Embedded || a.BridgePort <= 0 {
 			continue
 		}
 		seen[a.ID] = true
-		if a.BridgePort > 0 {
-			_ = b.start(a)
+		_ = b.start(a)
+	}
+	if exposures, err := b.s.st.ListAllAddonExposures(); err == nil {
+		for _, e := range exposures {
+			a, ok := byID[e.AddonID]
+			if !ok {
+				continue
+			}
+			if eng, ok := engines.Get(a.Engine); !ok || eng.Embedded || e.BridgePort <= 0 {
+				continue
+			}
+			key := exposureKey(e.ID)
+			seen[key] = true
+			_ = b.startExposure(a, e)
 		}
 	}
 	b.mu.Lock()
 	stale := make([]string, 0)
-	for id := range b.listeners {
-		if !seen[id] {
-			stale = append(stale, id)
+	for key := range b.listeners {
+		if !seen[key] {
+			stale = append(stale, key)
 		}
 	}
 	b.mu.Unlock()
-	for _, id := range stale {
-		b.stop(id)
+	for _, key := range stale {
+		b.stopKey(key)
 	}
 	b.s.syncTunnelClient()
 }
@@ -80,7 +107,7 @@ func (b *tcpBridge) wantPublic(a model.Addon) bool {
 }
 
 func (b *tcpBridge) restart(a model.Addon) error {
-	b.stop(a.ID)
+	b.stopKey(a.ID)
 	return b.start(a)
 }
 
@@ -89,31 +116,52 @@ func (b *tcpBridge) start(a model.Addon) error {
 		return nil
 	}
 	wantPub := b.wantPublic(a)
-	wantProto := addonPublicProto(a)
-	wantTarget := addonTargetPort(a)
-	wantTCP := wantProto == "tcp" || wantProto == "both"
-	wantUDP := wantProto == "udp" || wantProto == "both"
+	return b.ensureListener(a.ID, a.ID, "", a.BridgePort, addonTargetPort(a), addonPublicProto(a), wantPub, a.PublicIPAllowlist)
+}
+
+// startExposure reconciles one additional exposure listener. TLS exposures
+// listen on loopback only because tunnel-client dials the target locally;
+// raw port exposures bind 0.0.0.0 like the default exposure.
+func (b *tcpBridge) startExposure(a model.Addon, e model.AddonExposure) error {
+	key := exposureKey(e.ID)
+	if !e.Enabled || e.BridgePort <= 0 {
+		b.stopKey(key)
+		return nil
+	}
+	proto := addonPublicProto(model.Addon{PublicProto: e.Protocol})
+	public := true
+	if e.Kind == "tls" {
+		proto = "tcp"
+		public = false
+	}
+	return b.ensureListener(key, a.ID, e.ID, e.BridgePort, e.TargetPort, proto, public, e.IPAllowlist)
+}
+
+func (b *tcpBridge) ensureListener(key, addonID, exposureID string, bridgePort, targetPort int, proto string, public bool, allowlist string) error {
+	wantTCP := proto == "tcp" || proto == "both"
+	wantUDP := proto == "udp" || proto == "both"
 
 	b.mu.Lock()
-	if cur, ok := b.listeners[a.ID]; ok {
-		if cur.public == wantPub && cur.port == a.BridgePort && cur.targetPort == wantTarget && cur.proto == wantProto && cur.allowlist == a.PublicIPAllowlist {
+	if cur, ok := b.listeners[key]; ok {
+		if cur.addonID == addonID && cur.exposureID == exposureID && cur.port == bridgePort &&
+			cur.targetPort == targetPort && cur.proto == proto && cur.public == public && cur.allowlist == allowlist {
 			b.mu.Unlock()
 			return nil
 		}
-		delete(b.listeners, a.ID)
+		delete(b.listeners, key)
 		b.mu.Unlock()
 		closeBridgeListener(cur)
 		b.mu.Lock()
 	}
 	host := "127.0.0.1"
-	if wantPub {
+	if public {
 		host = "0.0.0.0"
 	}
 	var ln net.Listener
 	var pc *net.UDPConn
 	var err error
 	if wantTCP {
-		addr := fmt.Sprintf("%s:%d", host, a.BridgePort)
+		addr := fmt.Sprintf("%s:%d", host, bridgePort)
 		ln, err = net.Listen("tcp", addr)
 		if err != nil {
 			b.mu.Unlock()
@@ -122,32 +170,34 @@ func (b *tcpBridge) start(a model.Addon) error {
 	}
 	if wantUDP {
 		ip := net.IPv4(127, 0, 0, 1)
-		if wantPub {
+		if public {
 			ip = net.IPv4zero
 		}
-		pc, err = net.ListenUDP("udp", &net.UDPAddr{IP: ip, Port: a.BridgePort})
+		pc, err = net.ListenUDP("udp", &net.UDPAddr{IP: ip, Port: bridgePort})
 		if err != nil {
 			if ln != nil {
 				_ = ln.Close()
 			}
 			b.mu.Unlock()
-			return fmt.Errorf("bridge udp listen %s:%d: %w", host, a.BridgePort, err)
+			return fmt.Errorf("bridge udp listen %s:%d: %w", host, bridgePort, err)
 		}
 	}
 	l := &bridgeListener{
-		addonID:    a.ID,
-		port:       a.BridgePort,
-		targetPort: wantTarget,
-		proto:      wantProto,
-		public:     wantPub,
-		allowlist:  a.PublicIPAllowlist,
+		key:        key,
+		addonID:    addonID,
+		exposureID: exposureID,
+		port:       bridgePort,
+		targetPort: targetPort,
+		proto:      proto,
+		public:     public,
+		allowlist:  allowlist,
 		ln:         ln,
 		pc:         pc,
 		done:       make(chan struct{}),
 	}
-	b.listeners[a.ID] = l
+	b.listeners[key] = l
 	b.mu.Unlock()
-	b.s.log.Info("addon bridge listening", "addon", a.Slug, "port", a.BridgePort, "targetPort", wantTarget, "proto", wantProto, "public", wantPub)
+	b.s.log.Info("addon bridge listening", "addon", addonID, "exposure", exposureID, "port", bridgePort, "targetPort", targetPort, "proto", proto, "public", public)
 	if ln != nil {
 		go b.accept(l)
 	}
@@ -175,21 +225,39 @@ func closeBridgeListener(l *bridgeListener) {
 	}
 }
 
+// stop removes every listener belonging to one addon, including its additional
+// exposures.
 func (b *tcpBridge) stop(addonID string) {
 	b.mu.Lock()
-	l := b.listeners[addonID]
-	delete(b.listeners, addonID)
+	var keys []string
+	for key, l := range b.listeners {
+		if l.addonID == addonID {
+			keys = append(keys, key)
+		}
+	}
 	b.mu.Unlock()
-	closeBridgeListener(l)
-	b.s.syncTunnelClient()
+	for _, key := range keys {
+		b.stopKey(key)
+	}
+}
+
+func (b *tcpBridge) stopKey(key string) {
+	b.mu.Lock()
+	l := b.listeners[key]
+	delete(b.listeners, key)
+	b.mu.Unlock()
+	if l != nil {
+		closeBridgeListener(l)
+		b.s.syncTunnelClient()
+	}
 }
 
 func (b *tcpBridge) stopAll() {
 	b.mu.Lock()
 	all := make([]*bridgeListener, 0, len(b.listeners))
-	for id, l := range b.listeners {
+	for key, l := range b.listeners {
 		all = append(all, l)
-		delete(b.listeners, id)
+		delete(b.listeners, key)
 	}
 	b.mu.Unlock()
 	for _, l := range all {
@@ -248,11 +316,7 @@ func (b *tcpBridge) serveUDP(l *bridgeListener) {
 			b.s.log.Warn("bridge udp read", "addon", l.addonID, "err", err)
 			return
 		}
-		a, err := b.s.st.GetAddon(l.addonID)
-		if err != nil {
-			continue
-		}
-		if a.PublicExposed && a.PublicIPAllowlist != "" && !ipAllowed(peerAddr.IP.String(), a.PublicIPAllowlist) {
+		if l.allowlist != "" && !ipAllowed(peerAddr.IP.String(), l.allowlist) {
 			continue
 		}
 		key := peerAddr.String()
@@ -264,7 +328,11 @@ func (b *tcpBridge) serveUDP(l *bridgeListener) {
 		mu.Unlock()
 
 		if peer == nil {
-			sess, targetPort, ok := b.s.resolveAddonTunnelTarget(a)
+			a, err := b.s.st.GetAddon(l.addonID)
+			if err != nil {
+				continue
+			}
+			sess, targetPort, ok := b.s.resolveAddonTunnelTargetFor(a, l.targetPort)
 			if !ok {
 				continue
 			}
@@ -333,11 +401,15 @@ func (b *tcpBridge) accept(l *bridgeListener) {
 			b.s.log.Warn("bridge accept", "addon", l.addonID, "err", err)
 			return
 		}
-		go b.s.serveBridgeConn(l.addonID, conn)
+		go b.s.serveBridgeConn(l, conn)
 	}
 }
 
 func (s *Server) resolveAddonTunnelTarget(a model.Addon) (*yamux.Session, int, bool) {
+	return s.resolveAddonTunnelTargetFor(a, 0)
+}
+
+func (s *Server) resolveAddonTunnelTargetFor(a model.Addon, targetPort int) (*yamux.Session, int, bool) {
 	placements, err := s.st.ListAddonPlacements(a.ID)
 	if err != nil {
 		return nil, 0, false
@@ -356,23 +428,26 @@ func (s *Server) resolveAddonTunnelTarget(a model.Addon) (*yamux.Session, int, b
 	if !ok {
 		return nil, 0, false
 	}
-	return sess, addonTargetPort(a), true
+	if targetPort <= 0 {
+		targetPort = addonTargetPort(a)
+	}
+	return sess, targetPort, true
 }
 
-func (s *Server) serveBridgeConn(addonID string, conn net.Conn) {
+func (s *Server) serveBridgeConn(l *bridgeListener, conn net.Conn) {
 	defer conn.Close()
-	a, err := s.st.GetAddon(addonID)
+	a, err := s.st.GetAddon(l.addonID)
 	if err != nil {
 		return
 	}
-	if a.PublicExposed && a.PublicIPAllowlist != "" {
+	if l.allowlist != "" {
 		callerIP := remoteIPOnly(conn.RemoteAddr().String())
-		if !ipAllowed(callerIP, a.PublicIPAllowlist) {
+		if !ipAllowed(callerIP, l.allowlist) {
 			s.log.Debug("bridge connection denied by allowlist", "addon", a.Slug, "from", callerIP)
 			return
 		}
 	}
-	sess, targetPort, ok := s.resolveAddonTunnelTarget(a)
+	sess, targetPort, ok := s.resolveAddonTunnelTargetFor(a, l.targetPort)
 	if !ok {
 		return
 	}
@@ -381,7 +456,7 @@ func (s *Server) serveBridgeConn(addonID string, conn net.Conn) {
 		s.log.Warn("bridge connect failed", "addon", a.Slug, "targetPort", targetPort, "err", err)
 		return
 	}
-	s.log.Debug("bridge connection", "addon", a.Slug, "from", conn.RemoteAddr())
+	s.log.Debug("bridge connection", "addon", a.Slug, "targetPort", targetPort, "from", conn.RemoteAddr())
 	tunnel.Bridge(conn, up)
 }
 
