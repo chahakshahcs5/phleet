@@ -59,11 +59,11 @@ func init() {
 				Amd64: "https://github.com/sentriz/gonic/releases/download/v0.23.0/gonic-linux-amd64-v0.23.0",
 			},
 			Init: func(p Params) string {
-				return fmt.Sprintf("mkdir -p %s %s %s\n", shq(p.DataDir+"/music"), shq(p.DataDir+"/cache"), shq(p.DataDir+"/data"))
+				return fmt.Sprintf("mkdir -p %s %s %s %s %s\n", shq(p.DataDir+"/music"), shq(p.DataDir+"/podcasts"), shq(p.DataDir+"/playlists"), shq(p.DataDir+"/cache"), shq(p.DataDir+"/data"))
 			},
 			Run: func(p Params) string {
-				return fmt.Sprintf("exec gonic -listen-addr 127.0.0.1:%d -music-path %s -cache-path %s -db-path %s",
-					port(p), shq(p.DataDir+"/music"), shq(p.DataDir+"/cache"), shq(p.DataDir+"/data/gonic.db"))
+				return fmt.Sprintf("exec gonic -listen-addr 127.0.0.1:%d -music-path %s -podcast-path %s -playlists-path %s -cache-path %s -db-path %s",
+					port(p), shq(p.DataDir+"/music"), shq(p.DataDir+"/podcasts"), shq(p.DataDir+"/playlists"), shq(p.DataDir+"/cache"), shq(p.DataDir+"/data/gonic.db"))
 			},
 		},
 		Spec{

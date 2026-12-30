@@ -81,8 +81,8 @@ func init() {
 			},
 			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir)) },
 			Run: func(p Params) string {
-				return fmt.Sprintf("OG_OPENGIST_HOME=%s OG_HTTP_HOST=127.0.0.1 OG_HTTP_PORT=%d OG_DB_URI=%s exec opengist",
-					shq(p.DataDir), port(p), shq(p.DataDir+"/opengist.db"))
+				return fmt.Sprintf("OG_OPENGIST_HOME=%s OG_HTTP_HOST=127.0.0.1 OG_HTTP_PORT=%d OG_DB_URI=opengist.db OG_SSH_GIT_ENABLED=false exec opengist",
+					shq(p.DataDir), port(p))
 			},
 		},
 		Spec{
@@ -853,7 +853,7 @@ EOF
 fi
 if [ ! -f %[3]s ]; then
   cat > %[3]s <<EOF
-listenPort: %[4]d
+listen: %[4]d
 host: 127.0.0.1
 pollingInterval: 10000
 retriever:
@@ -866,7 +866,7 @@ fi
 
 func goFeatureFlagRun(p Params) string {
 	cfg := p.DataDir + "/config.yaml"
-	return fmt.Sprintf("sed -i 's|^listenPort: .*|listenPort: %d|' %s 2>/dev/null || true; exec go-feature-flag-relay-proxy --config %s",
+	return fmt.Sprintf("sed -i 's|^listen: .*|listen: %d|' %s 2>/dev/null || true; exec go-feature-flag-relay-proxy --config %s",
 		port(p), shq(cfg), shq(cfg))
 }
 
@@ -874,7 +874,16 @@ func webhookInit(p Params) string {
 	hooks := p.DataDir + "/hooks.json"
 	return fmt.Sprintf(`mkdir -p %[1]s
 if [ ! -f %[2]s ]; then
-  echo '[]' > %[2]s
+  cat > %[2]s <<'EOF'
+[
+  {
+    "id": "phleet-health",
+    "execute-command": "/bin/true",
+    "command-working-directory": "/tmp",
+    "response-message": "ok"
+  }
+]
+EOF
 fi
 `, shq(p.DataDir), shq(hooks))
 }
@@ -930,9 +939,11 @@ func openbaoInit(p Params) string {
 if [ ! -f %[2]s ]; then
   cat > %[2]s <<EOF
 ui = true
-disable_mlock = true
-storage "file" {
-  path = %[1]q
+api_addr = "http://127.0.0.1:%[3]d"
+cluster_addr = "http://127.0.0.1:%[4]d"
+storage "raft" {
+  path = %[5]q
+  node_id = "phleet"
 }
 listener "tcp" {
   address     = "127.0.0.1:%[3]d"
@@ -940,11 +951,11 @@ listener "tcp" {
 }
 EOF
 fi
-`, shq(data), shq(cfg), port(p))
+`, shq(data), shq(cfg), port(p), port(p)+1, data)
 }
 
 func openbaoRun(p Params) string {
 	cfg := p.DataDir + "/config.hcl"
-	return fmt.Sprintf(`sed -i 's|127.0.0.1:[0-9]*|127.0.0.1:%d|' %s 2>/dev/null || true; exec bao server -config=%s`,
-		port(p), shq(cfg), shq(cfg))
+	return fmt.Sprintf(`sed -i -e 's|^api_addr = .*|api_addr = "http://127.0.0.1:%[1]d"|' -e 's|^cluster_addr = .*|cluster_addr = "http://127.0.0.1:%[2]d"|' -e 's|  address     = .*|  address     = "127.0.0.1:%[1]d"|' %[3]s 2>/dev/null || true; exec bao server -config=%[3]s`,
+		port(p), port(p)+1, shq(cfg))
 }

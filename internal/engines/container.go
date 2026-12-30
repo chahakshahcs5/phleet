@@ -31,7 +31,7 @@ TMP="$(mktemp -d)"
 EXTRACT="$TMP/ext"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 mkdir -p "$EXTRACT" "$WWW"
-curl -fsSL %[2]s -o "$TMP/archive"
+curl -fsSL --connect-timeout 15 --max-time 150 --retry 3 --retry-delay 2 --retry-all-errors --http1.1 %[2]s -o "$TMP/archive"
 cd "$TMP"
 %[3]s
 if [ -f "$EXTRACT/index.html" ]; then
@@ -44,6 +44,13 @@ else
     SRC="$TOP"
   else
     SRC="$EXTRACT"
+  fi
+fi
+# Some bundles nest the web root (e.g. o3dv/index.html) beside README/LICENSE.
+if [ ! -f "$SRC/index.html" ]; then
+  NESTED="$(find "$EXTRACT" -type f -name index.html | head -n 1)"
+  if [ -n "$NESTED" ]; then
+    SRC="$(dirname "$NESTED")"
   fi
 fi
 cp -a "$SRC"/. "$WWW"/

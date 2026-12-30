@@ -29,9 +29,12 @@ func init() {
 				Amd64:   "https://github.com/gotify/server/releases/download/v3.1.1/gotify-linux-amd64.zip",
 				Pattern: "gotify*",
 			},
-			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/data")) },
+			Init: func(p Params) string {
+				return fmt.Sprintf("mkdir -p %s %s %s\n", shq(p.DataDir+"/data"), shq(p.DataDir+"/data/images"), shq(p.DataDir+"/data/plugins"))
+			},
 			Run: func(p Params) string {
-				return fmt.Sprintf("exec gotify server --listen-addr 127.0.0.1 --port %d --data-dir %s", port(p), shq(p.DataDir+"/data"))
+				return fmt.Sprintf("GOTIFY_SERVER_LISTENADDR=127.0.0.1 GOTIFY_SERVER_PORT=%d GOTIFY_DATABASE_DIALECT=sqlite3 GOTIFY_DATABASE_CONNECTION=%s GOTIFY_UPLOADEDIMAGESDIR=%s GOTIFY_PLUGINSDIR=%s exec gotify serve",
+					port(p), shq(p.DataDir+"/data/gotify.db"), shq(p.DataDir+"/data/images"), shq(p.DataDir+"/data/plugins"))
 			},
 		},
 		Spec{
@@ -159,9 +162,17 @@ http:
 database:
   dialect: 'sqlite3'
   connection: %[4]q
+admin:
+  name: %[5]q
+  password: %[6]q
+  matrixid: '@admin:example.com'
+matrix:
+  homeserver: 'https://matrix.example.com'
+  username: 'pushbits'
+  password: %[6]q
 EOF
 fi
-`, shq(p.DataDir), shq(cfg), port(p), p.DataDir+"/pushbits.db")
+`, shq(p.DataDir), shq(cfg), port(p), p.DataDir+"/pushbits.db", p.User, p.Password)
 }
 
 func pushbitsRun(p Params) string {

@@ -649,10 +649,12 @@ ports:
 				Amd64:   "https://github.com/antoniomika/sish/releases/download/v4.2.1/sish-4.2.1.linux-amd64.tar.gz",
 				Pattern: "sish",
 			},
-			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/keys")) },
+			Init: func(p Params) string {
+				return fmt.Sprintf("mkdir -p %s %s\n", shq(p.DataDir+"/keys"), shq(p.DataDir+"/ssl"))
+			},
 			Run: func(p Params) string {
-				return fmt.Sprintf("exec sish --ssh-address=127.0.0.1:2222 --http-address=127.0.0.1:%d --domain=localhost --admin-console --admin-console-token=%s --private-keys-directory=%s",
-					port(p), shq(p.Password), shq(p.DataDir+"/keys"))
+				return fmt.Sprintf("exec sish --ssh-address=127.0.0.1:2222 --http-address=127.0.0.1:%d --domain=localhost --admin-console --admin-console-token=%s --private-keys-directory=%s --authentication-keys-directory=%s --https-certificate-directory=%s",
+					port(p), shq(p.Password), shq(p.DataDir+"/keys"), shq(p.DataDir+"/keys"), shq(p.DataDir+"/ssl"))
 			},
 		},
 		// --- Authoritative DNS servers (4 multi-arch official images) ---
@@ -921,8 +923,8 @@ ports:
 			},
 			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/db")) },
 			Run: func(p Params) string {
-				return fmt.Sprintf("cd %s && BIND_ADDRESS=127.0.0.1:%d SESSION_SECRET=%s WGUI_SERVER_INTERFACE_ADDRESSES=10.252.1.0/24 exec wireguard-ui",
-					shq(p.DataDir), port(p), shq(p.Password))
+				return fmt.Sprintf("cd %s && BIND_ADDRESS=127.0.0.1:%d SESSION_SECRET=%s WGUI_SERVER_INTERFACE_ADDRESSES=10.252.1.0/24 WGUI_CONFIG_FILE_PATH=%s exec wireguard-ui",
+					shq(p.DataDir), port(p), shq(p.Password), shq(p.DataDir+"/wg0.conf"))
 			},
 		},
 		// --- TLS & PKI ---
@@ -1451,7 +1453,7 @@ ports:
 				Name:    "sshwifty",
 				Arm64:   "https://github.com/nirui/sshwifty/releases/download/0.4.15-beta-release-prebuild/sshwifty_0.4.15-beta-release_linux_arm64.tar.gz",
 				Amd64:   "https://github.com/nirui/sshwifty/releases/download/0.4.15-beta-release-prebuild/sshwifty_0.4.15-beta-release_linux_amd64.tar.gz",
-				Pattern: "sshwifty*",
+				Pattern: "sshwifty_linux_*",
 			},
 			Init: sshwiftyInit,
 			Run:  sshwiftyRun,
@@ -1634,14 +1636,36 @@ server_url: http://127.0.0.1:%[3]d
 listen_addr: 127.0.0.1:%[3]d
 metrics_listen_addr: 127.0.0.1:9090
 grpc_listen_addr: 127.0.0.1:50443
-private_key_path: %[1]s/noise_private.key
+private_key_path: %[4]s
+noise:
+  private_key_path: %[6]s
+prefixes:
+  v4: 100.64.0.0/10
+  v6: fd7a:115c:a1e0::/48
 database:
   type: sqlite
   sqlite:
-    path: %[1]s/db.sqlite
+    path: %[5]s
+dns:
+  magic_dns: true
+  base_domain: example.com
+  override_local_dns: false
+  nameservers:
+    global:
+      - 1.1.1.1
+derp:
+  server:
+    enabled: false
+  urls:
+    - https://controlplane.tailscale.com/derpmap/default
+  paths: []
+  auto_update_enabled: false
+disable_check_updates: true
+unix_socket: %[7]s
+unix_socket_permission: "0770"
 EOF
 fi
-`, shq(p.DataDir), shq(cfg), port(p))
+`, shq(p.DataDir), shq(cfg), port(p), shq(p.DataDir+"/noise_private.key"), shq(p.DataDir+"/db.sqlite"), shq(p.DataDir+"/noise_private.key"), shq(p.DataDir+"/headscale.sock"))
 }
 
 func headscaleRun(p Params) string {
@@ -1767,6 +1791,10 @@ if [ ! -f %[2]s ]; then
 [server]
 bind_addr = "127.0.0.1:%[3]d"
 default_token = %[4]q
+
+[server.services.phleet-health]
+type = "tcp"
+bind_addr = "127.0.0.1:0"
 EOF
 fi
 `, shq(p.DataDir), shq(cfg), port(p), p.Password)

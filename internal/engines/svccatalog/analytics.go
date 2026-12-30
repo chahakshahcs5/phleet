@@ -111,7 +111,7 @@ func init() {
 				Name:    "medama",
 				Arm64:   "https://github.com/medama-io/medama/releases/download/v0.6.3/medama-v0.6.3-linux-arm64.zip",
 				Amd64:   "https://github.com/medama-io/medama/releases/download/v0.6.3/medama-v0.6.3-linux-amd64.zip",
-				Pattern: "medama",
+				Pattern: "medama*",
 			},
 			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/data")) },
 			Run: func(p Params) string {

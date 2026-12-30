@@ -58,10 +58,9 @@ func init() {
 				Amd64:   "https://github.com/statping-ng/statping-ng/releases/download/v0.93.0/statping-linux-amd64.tar.gz",
 				Pattern: "statping",
 			},
-			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir)) },
+			Init: statpingInit,
 			Run: func(p Params) string {
-				return fmt.Sprintf("HOST=127.0.0.1 PORT=%d DB_CONN=sqlite STATPING_DIR=%s exec statping",
-					port(p), shq(p.DataDir))
+				return fmt.Sprintf("SAMPLE_DATA=false STATPING_DIR=%s exec statping --ip 127.0.0.1 --port %d", shq(p.DataDir), port(p))
 			},
 		},
 		Spec{
@@ -145,8 +144,8 @@ func init() {
 			},
 			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir)) },
 			Run: func(p Params) string {
-				return fmt.Sprintf("HOST=127.0.0.1 PORT=%d DBPATH=%s exec watchyourlan",
-					port(p), shq(p.DataDir+"/db.sqlite"))
+				return fmt.Sprintf("HOST=127.0.0.1 PORT=%d exec watchyourlan -d %s",
+					port(p), shq(p.DataDir))
 			},
 		},
 		Spec{
@@ -437,4 +436,18 @@ func init() {
 			},
 		},
 	)
+}
+
+func statpingInit(p Params) string {
+	cfg := p.DataDir + "/config.yml"
+	return fmt.Sprintf(`mkdir -p %[1]s
+cat > %[2]s <<EOF
+host: "127.0.0.1"
+port: "%[3]d"
+db_conn: "sqlite"
+statping_dir: %[1]q
+sample_data: false
+EOF
+sed -i 's|^port: .*|port: "%[4]d"|' %[2]s 2>/dev/null || true
+`, shq(p.DataDir), shq(cfg), port(p), port(p))
 }

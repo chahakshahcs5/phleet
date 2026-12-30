@@ -88,7 +88,7 @@ func init() {
 			},
 			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/data")) },
 			Run: func(p Params) string {
-				return fmt.Sprintf("HOST=127.0.0.1 PORT=%d APP_URL=http://127.0.0.1:%d TRUST_PROXY=true DB_CONNECTION_STRING=%s ENCRYPTION_KEY=%s exec pocket-id",
+				return fmt.Sprintf("HOST=127.0.0.1 PORT=%d APP_URL=http://localhost:%d TRUST_PROXY=true DB_CONNECTION_STRING=%s ENCRYPTION_KEY=%s exec pocket-id",
 					port(p), port(p), shq(p.DataDir+"/data"), shq(p.Password))
 			},
 		},
@@ -115,7 +115,7 @@ func init() {
 			},
 			Init: tinyauthInit,
 			Run: func(p Params) string {
-				return fmt.Sprintf("TINYAUTH_SERVER_ADDRESS=127.0.0.1 TINYAUTH_SERVER_PORT=%d TINYAUTH_APPURL=http://127.0.0.1:%d TINYAUTH_DATABASE_PATH=%s TINYAUTH_AUTH_USERSFILE=%s exec tinyauth",
+				return fmt.Sprintf("TINYAUTH_SERVER_ADDRESS=127.0.0.1 TINYAUTH_SERVER_PORT=%d TINYAUTH_APPURL=http://auth.example.com:%d TINYAUTH_DATABASE_PATH=%s TINYAUTH_AUTH_USERSFILE=%s exec tinyauth",
 					port(p), port(p), shq(p.DataDir+"/tinyauth.db"), shq(p.DataDir+"/users.txt"))
 			},
 		},
@@ -274,9 +274,16 @@ func autheliaInit(p Params) string {
 	users := p.DataDir + "/users_database.yml"
 	secret := p.Password + "-authelia-secret-0123456789abcdef"
 	return fmt.Sprintf(`mkdir -p %[1]s
-if [ ! -f %[2]s ]; then
+if [ ! -s %[2]s ]; then
+  HASH="$(authelia crypto hash generate argon2 --password %[8]s --no-confirm 2>/dev/null | sed -n 's/^Digest: //p' | head -n 1)"
   cat > %[2]s <<EOF
-users: {}
+users:
+  %[9]s:
+    displayname: %[9]s
+    password: "$HASH"
+    email: %[9]s@example.com
+    groups:
+      - admins
 EOF
 fi
 if [ ! -f %[3]s ]; then
@@ -290,15 +297,15 @@ identity_validation:
     jwt_secret: %[5]q
 authentication_backend:
   file:
-    path: %[2]q
+    path: %[2]s
 access_control:
-  default_policy: deny
+  default_policy: one_factor
 session:
   secret: %[5]q
   cookies:
     - name: authelia_session
-      domain: localhost
-      authelia_url: http://127.0.0.1:%[4]d
+      domain: example.com
+      authelia_url: https://auth.example.com
 storage:
   encryption_key: %[5]q
   local:
@@ -308,7 +315,7 @@ notifier:
     filename: %[7]q
 EOF
 fi
-`, shq(p.DataDir), shq(users), shq(cfg), port(p), secret, p.DataDir+"/db.sqlite3", p.DataDir+"/notification.txt")
+`, shq(p.DataDir), shq(users), shq(cfg), port(p), secret, p.DataDir+"/db.sqlite3", p.DataDir+"/notification.txt", shq(p.Password), p.User)
 }
 
 func autheliaRun(p Params) string {
@@ -320,8 +327,9 @@ func autheliaRun(p Params) string {
 func tinyauthInit(p Params) string {
 	users := p.DataDir + "/users.txt"
 	return fmt.Sprintf(`mkdir -p %[1]s
-if [ ! -f %[2]s ]; then
-  tinyauth user create --username %[3]s --password %[4]s > %[2]s || true
+if [ ! -s %[2]s ]; then
+  HASH="$(tinyauth user create --username %[3]s --password %[4]s 2>&1 | sed -E 's/\x1B\[[0-9;]*[mK]//g' | sed -n 's/.*--auth.users=//p' | head -n 1)"
+  if [ -n "$HASH" ]; then printf '%%s\n' "$HASH" > %[2]s; fi
 fi
 `, shq(p.DataDir), shq(users), shq(p.User), shq(p.Password))
 }

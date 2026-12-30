@@ -195,6 +195,14 @@ if [ ! -f %[2]s ]; then
 [api.local]
 BindAddress="127.0.0.1:%[3]d"
 Token=%[4]q
+
+[[gateway]]
+name="phleet"
+enable=true
+
+  [[gateway.inout]]
+  account="api.local"
+  channel="api"
 EOF
 fi
 `, shq(p.DataDir), shq(cfg), port(p), p.Password)

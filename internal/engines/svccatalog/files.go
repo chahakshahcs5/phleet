@@ -59,7 +59,7 @@ func init() {
 			},
 			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir)) },
 			Run: func(p Params) string {
-				return fmt.Sprintf("exec syncthing serve --home %s --gui-address 127.0.0.1:%d --no-browser --no-restart",
+				return fmt.Sprintf("STNOUPGRADE=1 exec syncthing serve --home %s --gui-address 127.0.0.1:%d --no-browser --no-restart",
 					shq(p.DataDir), port(p))
 			},
 		},
@@ -185,14 +185,21 @@ func init() {
 			HealthPath:  "/healthz",
 			EnvKey:      "SFTPGO_URL",
 			Artifact: Artifact{
-				Mode:    InstallTarXz,
+				Mode:    InstallTree,
 				Name:    "sftpgo",
 				Arm64:   "https://github.com/drakkan/sftpgo/releases/download/v2.8.0/sftpgo_v2.8.0_linux_arm64.tar.xz",
 				Amd64:   "https://github.com/drakkan/sftpgo/releases/download/v2.8.0/sftpgo_v2.8.0_linux_x86_64.tar.xz",
 				Pattern: "sftpgo",
 			},
 			Init: func(p Params) string {
-				return fmt.Sprintf("mkdir -p %s %s\n", shq(p.DataDir+"/data"), shq(p.DataDir+"/config"))
+				return fmt.Sprintf(`mkdir -p %s %s
+TREE="${PHLEET_STATE_DIR:-$HOME/.phleet}/services/sftpgo"
+for d in templates static; do
+  if [ -d "$TREE/$d" ] && [ ! -e %[2]s/$d ]; then
+    ln -s "$TREE/$d" %[2]s/$d 2>/dev/null || cp -a "$TREE/$d" %[2]s/$d
+  fi
+done
+`, shq(p.DataDir+"/data"), shq(p.DataDir+"/config"))
 			},
 			Run: func(p Params) string {
 				return fmt.Sprintf("SFTPGO_HTTPD__BINDINGS__0__ADDRESS=127.0.0.1 SFTPGO_HTTPD__BINDINGS__0__PORT=%d SFTPGO_SFTPD__BINDINGS__0__PORT=0 SFTPGO_DATA_PROVIDER__DRIVER=sqlite SFTPGO_DATA_PROVIDER__NAME=%s SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN=1 SFTPGO_DEFAULT_ADMIN_USERNAME=%s SFTPGO_DEFAULT_ADMIN_PASSWORD=%s exec sftpgo serve -c %s -l %s",
@@ -649,14 +656,15 @@ func webdavInit(p Params) string {
 	cfg := p.DataDir + "/config.yml"
 	return fmt.Sprintf(`mkdir -p %[1]s
 if [ ! -f %[2]s ]; then
+  HASH="$(printf '%%s\n' %[5]s | webdav bcrypt)"
   cat > %[2]s <<EOF
 address: 127.0.0.1
 port: %[3]d
 directory: %[1]s
 users:
   - username: %[4]q
-    password: %[5]q
-    modify: true
+    password: "{bcrypt}$HASH"
+    permissions: CRUD
 EOF
 fi
 `, shq(p.DataDir+"/data"), shq(cfg), port(p), p.User, p.Password)

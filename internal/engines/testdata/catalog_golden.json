@@ -1255,7 +1255,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "sed -i 's|^listenPort: .*|listenPort: 4100|' '/data/gofeatureflag/config.yaml' 2>/dev/null || true; exec go-feature-flag-relay-proxy --config '/data/gofeatureflag/config.yaml'",
+    "command": "sed -i 's|^listen: .*|listen: 4100|' '/data/gofeatureflag/config.yaml' 2>/dev/null || true; exec go-feature-flag-relay-proxy --config '/data/gofeatureflag/config.yaml'",
     "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/health"
   },
   {
@@ -1296,7 +1296,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "exec gonic -listen-addr 127.0.0.1:4100 -music-path '/data/gonic/music' -cache-path '/data/gonic/cache' -db-path '/data/gonic/data/gonic.db'"
+    "command": "exec gonic -listen-addr 127.0.0.1:4100 -music-path '/data/gonic/music' -podcast-path '/data/gonic/podcasts' -playlists-path '/data/gonic/playlists' -cache-path '/data/gonic/cache' -db-path '/data/gonic/data/gonic.db'"
   },
   {
     "id": "gosmee",
@@ -1349,7 +1349,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "exec gotify server --listen-addr 127.0.0.1 --port 4100 --data-dir '/data/gotify/data'"
+    "command": "GOTIFY_SERVER_LISTENADDR=127.0.0.1 GOTIFY_SERVER_PORT=4100 GOTIFY_DATABASE_DIALECT=sqlite3 GOTIFY_DATABASE_CONNECTION='/data/gotify/data/gotify.db' GOTIFY_UPLOADEDIMAGESDIR='/data/gotify/data/images' GOTIFY_PLUGINSDIR='/data/gotify/data/plugins' exec gotify serve"
   },
   {
     "id": "gotosocial",
@@ -2505,7 +2505,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "sed -i 's|127.0.0.1:[0-9]*|127.0.0.1:4100|' '/data/openbao/config.hcl' 2>/dev/null || true; exec bao server -config='/data/openbao/config.hcl'"
+    "command": "sed -i -e 's|^api_addr = .*|api_addr = \"http://127.0.0.1:4100\"|' -e 's|^cluster_addr = .*|cluster_addr = \"http://127.0.0.1:4101\"|' -e 's|  address     = .*|  address     = \"127.0.0.1:4100\"|' '/data/openbao/config.hcl' 2>/dev/null || true; exec bao server -config='/data/openbao/config.hcl'"
   },
   {
     "id": "opengist",
@@ -2517,7 +2517,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "OG_OPENGIST_HOME='/data/opengist' OG_HTTP_HOST=127.0.0.1 OG_HTTP_PORT=4100 OG_DB_URI='/data/opengist/opengist.db' exec opengist"
+    "command": "OG_OPENGIST_HOME='/data/opengist' OG_HTTP_HOST=127.0.0.1 OG_HTTP_PORT=4100 OG_DB_URI=opengist.db OG_SSH_GIT_ENABLED=false exec opengist"
   },
   {
     "id": "openlist",
@@ -2749,7 +2749,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "HOST=127.0.0.1 PORT=4100 APP_URL=http://127.0.0.1:4100 TRUST_PROXY=true DB_CONNECTION_STRING='/data/pocket-id/data' ENCRYPTION_KEY='pw' exec pocket-id",
+    "command": "HOST=127.0.0.1 PORT=4100 APP_URL=http://localhost:4100 TRUST_PROXY=true DB_CONNECTION_STRING='/data/pocket-id/data' ENCRYPTION_KEY='pw' exec pocket-id",
     "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/healthz"
   },
   {
@@ -3184,7 +3184,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "exec sish --ssh-address=127.0.0.1:2222 --http-address=127.0.0.1:4100 --domain=localhost --admin-console --admin-console-token='pw' --private-keys-directory='/data/sish/keys'"
+    "command": "exec sish --ssh-address=127.0.0.1:2222 --http-address=127.0.0.1:4100 --domain=localhost --admin-console --admin-console-token='pw' --private-keys-directory='/data/sish/keys' --authentication-keys-directory='/data/sish/keys' --https-certificate-directory='/data/sish/ssl'"
   },
   {
     "id": "siyuan",
@@ -3356,7 +3356,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "HOST=127.0.0.1 PORT=4100 DB_CONN=sqlite STATPING_DIR='/data/statping' exec statping"
+    "command": "SAMPLE_DATA=false STATPING_DIR='/data/statping' exec statping --ip 127.0.0.1 --port 4100"
   },
   {
     "id": "step-ca",
@@ -3366,7 +3366,9 @@
     "ingress": true,
     "test": {
       "tier": "binary",
-      "probe": "http"
+      "probe": "http",
+      "manual": true,
+      "notes": "Requires a operator-initialized config/ca.json and key material under the data directory."
     },
     "command": "exec step-ca '/data/step-ca/config/ca.json' --password-file '/data/step-ca/secrets/password'",
     "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/health"
@@ -3469,7 +3471,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "exec syncthing serve --home '/data/syncthing' --gui-address 127.0.0.1:4100 --no-browser --no-restart"
+    "command": "STNOUPGRADE=1 exec syncthing serve --home '/data/syncthing' --gui-address 127.0.0.1:4100 --no-browser --no-restart"
   },
   {
     "id": "tautulli",
@@ -3557,7 +3559,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "TINYAUTH_SERVER_ADDRESS=127.0.0.1 TINYAUTH_SERVER_PORT=4100 TINYAUTH_APPURL=http://127.0.0.1:4100 TINYAUTH_DATABASE_PATH='/data/tinyauth/tinyauth.db' TINYAUTH_AUTH_USERSFILE='/data/tinyauth/users.txt' exec tinyauth"
+    "command": "TINYAUTH_SERVER_ADDRESS=127.0.0.1 TINYAUTH_SERVER_PORT=4100 TINYAUTH_APPURL=http://auth.example.com:4100 TINYAUTH_DATABASE_PATH='/data/tinyauth/tinyauth.db' TINYAUTH_AUTH_USERSFILE='/data/tinyauth/users.txt' exec tinyauth"
   },
   {
     "id": "toxiproxy",
@@ -3837,7 +3839,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "HOST=127.0.0.1 PORT=4100 DBPATH='/data/watchyourlan/db.sqlite' exec watchyourlan"
+    "command": "HOST=127.0.0.1 PORT=4100 exec watchyourlan -d '/data/watchyourlan'"
   },
   {
     "id": "webdav",
@@ -3929,7 +3931,7 @@
       "tier": "binary",
       "probe": "http"
     },
-    "command": "cd '/data/wireguard-ui' && BIND_ADDRESS=127.0.0.1:4100 SESSION_SECRET='pw' WGUI_SERVER_INTERFACE_ADDRESSES=10.252.1.0/24 exec wireguard-ui"
+    "command": "cd '/data/wireguard-ui' && BIND_ADDRESS=127.0.0.1:4100 SESSION_SECRET='pw' WGUI_SERVER_INTERFACE_ADDRESSES=10.252.1.0/24 WGUI_CONFIG_FILE_PATH='/data/wireguard-ui/wg0.conf' exec wireguard-ui"
   },
   {
     "id": "writefreely",

@@ -49,6 +49,7 @@ var (
 		"etcd":        {Tier: "binary", Probe: "http", Notes: "Peer port 2380 is fixed; one etcd per phone."},
 		"meilisearch": {Tier: "binary", Probe: "http", Notes: "Large binary (~350 MB)."},
 		"gitea":       {Tier: "binary", Probe: "http"},
+		"step-ca":     {Tier: "binary", Probe: "http", Manual: true, Notes: "Requires a operator-initialized config/ca.json and key material under the data directory."},
 	}
 )
 

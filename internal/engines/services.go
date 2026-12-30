@@ -223,8 +223,8 @@ log_dest stdout
 		Client:        duckdbClient,
 		Install: staticInstall(staticBinary{
 			name:    "duckdb",
-			arm64:   "https://github.com/duckdb/duckdb/releases/download/v2.0.0/duckdb-cli-linux-arm64-musl.tar.gz",
-			amd64:   "https://github.com/duckdb/duckdb/releases/download/v2.0.0/duckdb-cli-linux-amd64-musl.tar.gz",
+			arm64:   "https://github.com/duckdb/duckdb/releases/download/v2.0.0/duckdb-cli-linux-arm64.tar.gz",
+			amd64:   "https://github.com/duckdb/duckdb/releases/download/v2.0.0/duckdb-cli-linux-amd64.tar.gz",
 			pattern: "duckdb",
 		}),
 	}
@@ -464,7 +464,7 @@ mkdir -p "$BIN"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 cd "$TMP"
-curl -fsSL "$URL" -o archive
+curl -fsSL --connect-timeout 15 --max-time 150 --retry 3 --retry-delay 2 --retry-all-errors --http1.1 "$URL" -o archive
 %[4]s
 [ -n "$SRC" ] || { echo "%[1]s binary not found in archive"; exit 1; }
 cp "$SRC" "$BIN/%[1]s.tmp"

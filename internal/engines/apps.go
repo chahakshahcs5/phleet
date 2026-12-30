@@ -2,6 +2,7 @@ package engines
 
 import (
 	"fmt"
+	"strings"
 
 	"phleet/internal/engines/svccatalog"
 )
@@ -116,6 +117,7 @@ func buildInstall(a svccatalog.Artifact) func(Params) string {
 			amd64:   a.Amd64,
 			pattern: a.Pattern,
 			zip:     a.Pattern == "vikunja*" || len(a.Arm64) > 4 && a.Arm64[len(a.Arm64)-4:] == ".zip",
+			xz:      strings.HasSuffix(a.Amd64, ".tar.xz"),
 		})
 	}
 	return staticInstall(staticBinary{
@@ -139,10 +141,14 @@ type treeBinary struct {
 	amd64   string
 	pattern string
 	zip     bool
+	xz      bool
 }
 
 func treeInstall(t treeBinary) func(Params) string {
 	extract := "tar -xzf archive\ncp -a ./* \"$TREE\"/ 2>/dev/null || true"
+	if t.xz {
+		extract = "tar -xJf archive\ncp -a ./* \"$TREE\"/ 2>/dev/null || true"
+	}
 	if t.zip {
 		extract = fmt.Sprintf(`if ! command -v unzip >/dev/null 2>&1 && command -v pkg >/dev/null 2>&1; then
   pkg install -y unzip >/dev/null 2>&1 || true
@@ -156,7 +162,7 @@ cp -a ./* "$TREE"/ 2>/dev/null || true`, t.name)
 BIN="${PHLEET_STATE_DIR:-$HOME/.phleet}/bin"
 TREE="${PHLEET_STATE_DIR:-$HOME/.phleet}/services/%[1]s"
 find_src() {
-  find "$TREE" -type f -name %[5]s ! -name '*.sha256' ! -name '*.asc' ! -name '*.sigstore.json' | head -n 1
+  find "$TREE" -type f -name %[5]s ! -name '*.sha256' ! -name '*.asc' ! -name '*.sigstore.json' | awk '{ print length($0) "\t" $0 }' | sort -n | head -n 1 | cut -f2-
 }
 write_wrapper() {
   chmod 755 "$1"
@@ -168,6 +174,7 @@ EOF
   chmod 755 "$BIN/%[1]s"
 }
 if [ -x "$BIN/%[1]s" ] && [ -d "$TREE" ]; then exit 0; fi
+mkdir -p "$BIN" "$TREE"
 SRC="$(find_src)"
 if [ -n "$SRC" ]; then write_wrapper "$SRC"; exit 0; fi
 case "$(uname -m)" in
@@ -175,11 +182,10 @@ case "$(uname -m)" in
   x86_64|amd64) URL=%[3]s ;;
   *) echo "unsupported architecture for %[1]s"; exit 1 ;;
 esac
-mkdir -p "$BIN" "$TREE"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 cd "$TMP"
-curl -fsSL "$URL" -o archive
+curl -fsSL --connect-timeout 15 --max-time 150 --retry 3 --retry-delay 2 --retry-all-errors --http1.1 "$URL" -o archive
 %[4]s
 SRC="$(find_src)"
 [ -n "$SRC" ] || { echo "%[1]s binary not found in archive"; exit 1; }
