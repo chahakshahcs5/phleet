@@ -75,13 +75,16 @@ type Spec struct {
 	DefaultPort int
 	StopTimeout int
 	NoBackup    bool
-	Requires    []string
-	EnvKey      string
-	HealthPath  string
-	Artifact    Artifact
-	Container   *ContainerSpec
-	Init        func(Params) string
-	Run         func(Params) string
+	// NoIngress disables public HTTP ingress and URL generation for DNS, raw
+	// TCP/UDP, proxy, tunnel and background-daemon services with no web UI.
+	NoIngress  bool
+	Requires   []string
+	EnvKey     string
+	HealthPath string
+	Artifact   Artifact
+	Container  *ContainerSpec
+	Init       func(Params) string
+	Run        func(Params) string
 }
 
 var registry []Spec

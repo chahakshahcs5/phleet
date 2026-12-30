@@ -132,22 +132,32 @@ function subcategoryLabel(subcategory?: string) {
       return 'API & signing'
     case 'app-hubs':
       return 'app hubs'
+    case 'authoritative-dns':
+      return 'authoritative DNS'
     case 'books-comics':
       return 'books & comics'
     case 'calendar-contacts':
       return 'calendar & contacts'
     case 'converters-tools':
       return 'converters & tools'
+    case 'ddns':
+      return 'DDNS'
     case 'dns':
       return 'DNS'
     case 'downloaders-arr':
       return 'downloaders & *arr'
+    case 'firewall-waf':
+      return 'firewall & WAF'
     case 'home-life':
       return 'home & life'
     case 'ide':
       return 'IDE'
     case 'image-pixel':
       return 'image & pixel art'
+    case 'lan-discovery':
+      return 'LAN & WOL'
+    case 'load-balancers':
+      return 'load balancers'
     case 'logs-tracing':
       return 'logs & tracing'
     case 'network-speed':
@@ -158,10 +168,16 @@ function subcategoryLabel(subcategory?: string) {
       return 'photos & images'
     case 'prometheus':
       return 'Prometheus'
+    case 'relay-turn':
+      return 'STUN / TURN & relays'
     case 'rss':
       return 'RSS'
     case 'shaders-gen':
       return 'shaders & generative'
+    case 'speed-diagnostics':
+      return 'speed & diagnostics'
+    case 'ssh-bastion':
+      return 'SSH & web terminals'
     case 'sso-auth':
       return 'SSO & auth'
     case 'sync-backup':
@@ -172,6 +188,10 @@ function subcategoryLabel(subcategory?: string) {
       return 'tasks & kanban'
     case 'testing-mocking':
       return 'testing & mocking'
+    case 'tls-certs':
+      return 'TLS & PKI'
+    case 'traffic-inspection':
+      return 'traffic inspection'
     case 'tunnels-mesh':
       return 'tunnels & mesh'
     case 'uptime-status':
@@ -186,6 +206,8 @@ function subcategoryLabel(subcategory?: string) {
       return 'video & streaming'
     case 'view-edit':
       return 'view & edit'
+    case 'vpn-mesh':
+      return 'VPN & mesh'
     default:
       return subcategory ? subcategory.replace(/-/g, ' ') : ''
   }
@@ -481,6 +503,7 @@ function EngineCard({ engine, online, onInstall }: { engine: EngineInfo; online:
         ) : engine.runtime === 'container' ? (
           <Badge tone="warn">container</Badge>
         ) : null}
+        {!engine.ingress ? <Badge tone="neutral">no web UI</Badge> : null}
         <span className="rounded bg-zinc-800/70 px-1.5 py-0.5 font-mono">{engine.minRamMb} MB</span>
         <span className="rounded bg-zinc-800/70 px-1.5 py-0.5 font-mono">:{engine.defaultPort}</span>
         {engine.website ? (

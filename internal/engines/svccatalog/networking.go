@@ -1,6 +1,9 @@
 package svccatalog
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 func init() {
 	register(
@@ -96,6 +99,7 @@ func init() {
 			MinRAMMB:    24,
 			DefaultPort: 8080,
 			StopTimeout: 15,
+			NoIngress:   true,
 			HealthPath:  "/health",
 			EnvKey:      "COREDNS_HEALTH_URL",
 			Artifact: Artifact{
@@ -148,6 +152,7 @@ func init() {
 			DefaultPort: 5353,
 			StopTimeout: 15,
 			NoBackup:    true,
+			NoIngress:   true,
 			EnvKey:      "DNSPROXY_URL",
 			Artifact: Artifact{
 				Mode:    InstallTarGz,
@@ -165,7 +170,7 @@ func init() {
 			Name:        "Headscale",
 			Summary:     "Self-hosted Tailscale control server on SQLite (Tailscale coordination plane alternative).",
 			Category:    "networking",
-			Subcategory: "tunnels-mesh",
+			Subcategory: "vpn-mesh",
 			Website:     "https://headscale.net",
 			Source:      "https://github.com/juanfont/headscale",
 			Icon:        "shield",
@@ -200,6 +205,7 @@ func init() {
 			DefaultPort: 8080,
 			StopTimeout: 15,
 			NoBackup:    true,
+			NoIngress:   true,
 			EnvKey:      "GOST_PROXY_URL",
 			Artifact: Artifact{
 				Mode:    InstallTarGz,
@@ -227,6 +233,7 @@ func init() {
 			DefaultPort: 8443,
 			StopTimeout: 15,
 			NoBackup:    true,
+			NoIngress:   true,
 			EnvKey:      "GLIDER_PROXY_URL",
 			Artifact: Artifact{
 				Mode:    InstallTarGz,
@@ -359,7 +366,7 @@ func init() {
 			Name:        "Nebula",
 			Summary:     "Scalable overlay networking tool (Slack/WireGuard-style mesh; TUN disabled by default for non-root phones — edit config.yml with your certs).",
 			Category:    "networking",
-			Subcategory: "tunnels-mesh",
+			Subcategory: "vpn-mesh",
 			Website:     "https://nebula.defined.net",
 			Source:      "https://github.com/slackhq/nebula",
 			Icon:        "shield",
@@ -368,6 +375,7 @@ func init() {
 			MinRAMMB:    24,
 			DefaultPort: 4242,
 			StopTimeout: 20,
+			NoIngress:   true,
 			EnvKey:      "NEBULA_URL",
 			Artifact: Artifact{
 				Mode:    InstallTarGz,
@@ -393,6 +401,7 @@ func init() {
 			MinRAMMB:    32,
 			DefaultPort: 2080,
 			StopTimeout: 20,
+			NoIngress:   true,
 			EnvKey:      "SINGBOX_PROXY_URL",
 			Artifact: Artifact{
 				Mode:    InstallTarGz,
@@ -418,6 +427,7 @@ func init() {
 			MinRAMMB:    32,
 			DefaultPort: 10809,
 			StopTimeout: 20,
+			NoIngress:   true,
 			EnvKey:      "XRAY_PROXY_URL",
 			Artifact: Artifact{
 				Mode:    InstallZip,
@@ -434,7 +444,7 @@ func init() {
 			Name:        "ddns-go",
 			Summary:     "Automatic Dynamic DNS updater with a simple web UI supporting Cloudflare, Porkbun, DuckDNS and 20+ providers.",
 			Category:    "networking",
-			Subcategory: "dns",
+			Subcategory: "ddns",
 			Website:     "https://github.com/jeessy2/ddns-go",
 			Source:      "https://github.com/jeessy2/ddns-go",
 			Icon:        "shield",
@@ -462,7 +472,7 @@ func init() {
 			Name:        "DDNS Updater",
 			Summary:     "Tiny universal dynamic DNS record updater with a built-in status web UI and health endpoint.",
 			Category:    "networking",
-			Subcategory: "dns",
+			Subcategory: "ddns",
 			Website:     "https://github.com/qdm12/ddns-updater",
 			Source:      "https://github.com/qdm12/ddns-updater",
 			Icon:        "shield",
@@ -489,13 +499,14 @@ func init() {
 			Name:        "Chisel",
 			Summary:     "Fast TCP/UDP reverse tunnel over HTTP/WebSocket secured by SSH with basic auth.",
 			Category:    "networking",
-			Subcategory: "tunnels-mesh",
+			Subcategory: "tunnels",
 			Website:     "https://github.com/jpillora/chisel",
 			Source:      "https://github.com/jpillora/chisel",
 			Icon:        "shield",
 			Version:     "v1.13.1",
 			Binaries:    []string{"chisel"},
 			NoBackup:    true,
+			NoIngress:   true,
 			MinRAMMB:    16,
 			DefaultPort: 8080,
 			StopTimeout: 15,
@@ -516,7 +527,7 @@ func init() {
 			Name:        "frp Server (frps)",
 			Summary:     "Fast reverse proxy server for exposing local services over TCP/UDP/HTTP/WS with a built-in web dashboard.",
 			Category:    "networking",
-			Subcategory: "tunnels-mesh",
+			Subcategory: "tunnels",
 			Website:     "https://gofrp.org",
 			Source:      "https://github.com/fatedier/frp",
 			Icon:        "shield",
@@ -541,7 +552,7 @@ func init() {
 			Name:        "sish",
 			Summary:     "Open-source serveo/ngrok alternative for HTTP, WebSocket and TCP tunnels over SSH with a web admin console.",
 			Category:    "networking",
-			Subcategory: "tunnels-mesh",
+			Subcategory: "tunnels",
 			Website:     "https://ssi.sh",
 			Source:      "https://github.com/antoniomika/sish",
 			Icon:        "shield",
@@ -562,6 +573,839 @@ func init() {
 			Run: func(p Params) string {
 				return fmt.Sprintf("exec sish --ssh-address=127.0.0.1:2222 --http-address=127.0.0.1:%d --domain=localhost --admin-console --admin-console-token=%s --private-keys-directory=%s",
 					port(p), shq(p.Password), shq(p.DataDir+"/keys"))
+			},
+		},
+		// --- Authoritative DNS servers (4 multi-arch official images) ---
+		Spec{
+			ID:          "powerdns-auth",
+			Name:        "PowerDNS Authoritative",
+			Summary:     "Official PowerDNS authoritative DNS server with SQLite3 backend and REST API (DNS on port 5353, API/web on allocated port; container runtime required).",
+			Category:    "networking",
+			Subcategory: "authoritative-dns",
+			Website:     "https://www.powerdns.com/auth.html",
+			Source:      "https://github.com/PowerDNS/pdns",
+			Icon:        "shield",
+			Version:     "5.0.11",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 8081,
+			StopTimeout: 25,
+			EnvKey:      "POWERDNS_AUTH_API_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "powerdns-auth",
+			},
+			Container: &ContainerSpec{
+				Image:         "powerdns/pdns-auth-50:5.0.11",
+				ContainerPort: 8081,
+				DataMount:     "/var/lib/powerdns",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"PDNS_AUTH_API_KEY":         p.Password,
+						"PDNS_API":                  "yes",
+						"PDNS_WEBSERVER":            "yes",
+						"PDNS_WEBSERVER_ADDRESS":    "0.0.0.0",
+						"PDNS_WEBSERVER_PORT":       "8081",
+						"PDNS_WEBSERVER_ALLOW_FROM": "0.0.0.0/0",
+						"PDNS_LOCAL_PORT":           "5353",
+						"PDNS_LAUNCH":               "gsqlite3",
+						"PDNS_GSQLITE3_DATABASE":    "/var/lib/powerdns/pdns.sqlite3",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "knot",
+			Name:        "Knot DNS",
+			Summary:     "High-performance authoritative-only DNS server by CZ.NIC with DNSSEC automation (edit knot.conf under data dir; container runtime required).",
+			Category:    "networking",
+			Subcategory: "authoritative-dns",
+			Website:     "https://www.knot-dns.cz",
+			Source:      "https://gitlab.nic.cz/knot/knot-dns",
+			Icon:        "shield",
+			Version:     "v3.6.3",
+			Runtime:     "container",
+			MinRAMMB:    48,
+			DefaultPort: 5353,
+			StopTimeout: 20,
+			NoIngress:   true,
+			EnvKey:      "KNOT_DNS_ADDR",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "knot",
+			},
+			Container: &ContainerSpec{
+				Image:         "cznic/knot:v3.6.3",
+				ContainerPort: 5353,
+				DataMount:     "/config",
+				Cmd:           []string{"knotd", "-c", "/config/knot.conf"},
+			},
+		},
+		Spec{
+			ID:          "bind9",
+			Name:        "BIND 9",
+			Summary:     "Classic authoritative and recursive DNS server maintained by Canonical/ISC (place named.conf in data dir; container runtime required).",
+			Category:    "networking",
+			Subcategory: "authoritative-dns",
+			Website:     "https://www.isc.org/bind/",
+			Source:      "https://gitlab.isc.org/isc-projects/bind9",
+			Icon:        "shield",
+			Version:     "9.20",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 5353,
+			StopTimeout: 25,
+			NoIngress:   true,
+			EnvKey:      "BIND9_ADDR",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "bind9",
+			},
+			Container: &ContainerSpec{
+				Image:         "ubuntu/bind9:9.20-26.04_stable",
+				ContainerPort: 53,
+				DataMount:     "/etc/bind",
+			},
+		},
+		Spec{
+			ID:          "technitium",
+			Name:        "Technitium DNS Server",
+			Summary:     "Authoritative & recursive DNS server with DNSSEC, zone editor, ad blocking and a full web console (container runtime required).",
+			Category:    "networking",
+			Subcategory: "authoritative-dns",
+			Website:     "https://technitium.com/dns/",
+			Source:      "https://github.com/TechnitiumSoftware/DnsServer",
+			Icon:        "shield",
+			Version:     "15.6.2",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 5380,
+			StopTimeout: 30,
+			EnvKey:      "TECHNITIUM_DNS_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "technitium",
+			},
+			Container: &ContainerSpec{
+				Image:         "technitium/dns-server:15.6.2",
+				ContainerPort: 5380,
+				DataMount:     "/etc/dns",
+				Env: func(p Params) map[string]string {
+					return map[string]string{
+						"DNS_SERVER_DOMAIN":                "phleet.local",
+						"DNS_SERVER_ADMIN_PASSWORD":        p.Password,
+						"DNS_SERVER_WEB_SERVICE_HTTP_PORT": "5380",
+					}
+				},
+			},
+		},
+		// --- Dynamic DNS ---
+		Spec{
+			ID:          "cloudflare-ddns",
+			Name:        "Cloudflare DDNS",
+			Summary:     "Minimal, fast Cloudflare dynamic DNS updater (set CLOUDFLARE_API_TOKEN and DOMAINS in env; container runtime required).",
+			Category:    "networking",
+			Subcategory: "ddns",
+			Website:     "https://github.com/favonia/cloudflare-ddns",
+			Source:      "https://github.com/favonia/cloudflare-ddns",
+			Icon:        "shield",
+			Version:     "1.18.0",
+			Runtime:     "container",
+			MinRAMMB:    16,
+			DefaultPort: 0,
+			StopTimeout: 15,
+			NoBackup:    true,
+			NoIngress:   true,
+			EnvKey:      "CLOUDFLARE_DDNS_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "cloudflare-ddns",
+			},
+			Container: &ContainerSpec{
+				Image:         "favonia/cloudflare-ddns:1.18.0",
+				ContainerPort: 8080,
+				DataMount:     "/data",
+				Env: func(Params) map[string]string {
+					return map[string]string{
+						"PROXIED": "false",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "inadyn",
+			Name:        "Inadyn",
+			Summary:     "Lightweight multi-provider dynamic DNS client supporting 40+ DDNS services (edit inadyn.conf under data dir; container runtime required).",
+			Category:    "networking",
+			Subcategory: "ddns",
+			Website:     "https://github.com/troglobit/inadyn",
+			Source:      "https://github.com/troglobit/inadyn",
+			Icon:        "shield",
+			Version:     "v2.13.0",
+			Runtime:     "container",
+			MinRAMMB:    16,
+			DefaultPort: 0,
+			StopTimeout: 15,
+			NoIngress:   true,
+			EnvKey:      "INADYN_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "inadyn",
+			},
+			Container: &ContainerSpec{
+				Image:         "troglobit/inadyn:v2.13.0",
+				ContainerPort: 8080,
+				DataMount:     "/etc/inadyn",
+			},
+		},
+		// --- Tunnels ---
+		Spec{
+			ID:          "rathole",
+			Name:        "Rathole",
+			Summary:     "Lightweight, high-performance reverse proxy tunnel written in Rust (frp alternative; edit server.toml with your services).",
+			Category:    "networking",
+			Subcategory: "tunnels",
+			Website:     "https://github.com/rapiz1/rathole",
+			Source:      "https://github.com/rapiz1/rathole",
+			Icon:        "shield",
+			Version:     "v0.5.0",
+			Binaries:    []string{"rathole"},
+			MinRAMMB:    16,
+			DefaultPort: 2333,
+			StopTimeout: 15,
+			NoIngress:   true,
+			EnvKey:      "RATHOLE_ADDR",
+			Artifact: Artifact{
+				Mode:    InstallZip,
+				Name:    "rathole",
+				Arm64:   "https://github.com/rapiz1/rathole/releases/download/v0.5.0/rathole-aarch64-unknown-linux-musl.zip",
+				Amd64:   "https://github.com/rapiz1/rathole/releases/download/v0.5.0/rathole-x86_64-unknown-linux-gnu.zip",
+				Pattern: "rathole",
+			},
+			Init: ratholeInit,
+			Run:  ratholeRun,
+		},
+		// --- VPN & Mesh ---
+		Spec{
+			ID:          "wg-easy",
+			Name:        "wg-easy",
+			Summary:     "WireGuard VPN server with a clean web admin UI and QR codes (requires root/NET_ADMIN on Linux or rooted phone; container runtime required).",
+			Category:    "networking",
+			Subcategory: "vpn-mesh",
+			Website:     "https://github.com/wg-easy/wg-easy",
+			Source:      "https://github.com/wg-easy/wg-easy",
+			Icon:        "shield",
+			Version:     "15.5.0",
+			Runtime:     "container",
+			MinRAMMB:    48,
+			DefaultPort: 51821,
+			StopTimeout: 25,
+			EnvKey:      "WG_EASY_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "wg-easy",
+			},
+			Container: &ContainerSpec{
+				Image:         "ghcr.io/wg-easy/wg-easy:15.5.0",
+				ContainerPort: 51821,
+				DataMount:     "/etc/wireguard",
+				Env: func(Params) map[string]string {
+					return map[string]string{
+						"PORT": "51821",
+					}
+				},
+			},
+		},
+		Spec{
+			ID:          "wireguard-ui",
+			Name:        "WireGuard UI",
+			Summary:     "Single-binary web interface to manage WireGuard peer configs and QR codes without touching kernel interfaces directly.",
+			Category:    "networking",
+			Subcategory: "vpn-mesh",
+			Website:     "https://github.com/ngoduykhanh/wireguard-ui",
+			Source:      "https://github.com/ngoduykhanh/wireguard-ui",
+			Icon:        "shield",
+			Version:     "v0.6.2",
+			Binaries:    []string{"wireguard-ui"},
+			MinRAMMB:    24,
+			DefaultPort: 5000,
+			StopTimeout: 15,
+			EnvKey:      "WIREGUARD_UI_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "wireguard-ui",
+				Arm64:   "https://github.com/ngoduykhanh/wireguard-ui/releases/download/v0.6.2/wireguard-ui-v0.6.2-linux-arm64.tar.gz",
+				Amd64:   "https://github.com/ngoduykhanh/wireguard-ui/releases/download/v0.6.2/wireguard-ui-v0.6.2-linux-amd64.tar.gz",
+				Pattern: "wireguard-ui",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/db")) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("cd %s && BIND_ADDRESS=127.0.0.1:%d SESSION_SECRET=%s WGUI_SERVER_INTERFACE_ADDRESSES=10.252.1.0/24 exec wireguard-ui",
+					shq(p.DataDir), port(p), shq(p.Password))
+			},
+		},
+		// --- TLS & PKI ---
+		Spec{
+			ID:          "step-ca",
+			Name:        "step-ca",
+			Summary:     "Private online X.509 & SSH certificate authority with built-in ACME server (initialize config/ca.json under data dir before first run).",
+			Category:    "networking",
+			Subcategory: "tls-certs",
+			Website:     "https://smallstep.com/docs/step-ca/",
+			Source:      "https://github.com/smallstep/certificates",
+			Icon:        "shield",
+			Version:     "v0.31.0",
+			Binaries:    []string{"step-ca"},
+			MinRAMMB:    48,
+			DefaultPort: 9000,
+			StopTimeout: 20,
+			HealthPath:  "/health",
+			EnvKey:      "STEP_CA_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "step-ca",
+				Arm64:   "https://github.com/smallstep/certificates/releases/download/v0.31.0/step-ca_linux_0.31.0_arm64.tar.gz",
+				Amd64:   "https://github.com/smallstep/certificates/releases/download/v0.31.0/step-ca_linux_0.31.0_amd64.tar.gz",
+				Pattern: "step-ca",
+			},
+			Init: func(p Params) string {
+				return fmt.Sprintf("mkdir -p %s %s\n", shq(p.DataDir+"/config"), shq(p.DataDir+"/secrets"))
+			},
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec step-ca %s --password-file %s",
+					shq(p.DataDir+"/config/ca.json"), shq(p.DataDir+"/secrets/password"))
+			},
+		},
+		Spec{
+			ID:          "cfssl",
+			Name:        "CFSSL",
+			Summary:     "Cloudflare's PKI and TLS signing API server (place ca.pem and ca-key.pem in data dir).",
+			Category:    "networking",
+			Subcategory: "tls-certs",
+			Website:     "https://github.com/cloudflare/cfssl",
+			Source:      "https://github.com/cloudflare/cfssl",
+			Icon:        "shield",
+			Version:     "v1.7.2",
+			Binaries:    []string{"cfssl"},
+			MinRAMMB:    24,
+			DefaultPort: 8888,
+			StopTimeout: 15,
+			EnvKey:      "CFSSL_URL",
+			Artifact: Artifact{
+				Mode:  InstallRaw,
+				Name:  "cfssl",
+				Arm64: "https://github.com/cloudflare/cfssl/releases/download/v1.7.2/cfssl_1.7.2_linux_arm64",
+				Amd64: "https://github.com/cloudflare/cfssl/releases/download/v1.7.2/cfssl_1.7.2_linux_amd64",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir)) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("cd %s && exec cfssl serve -address 127.0.0.1 -port %d",
+					shq(p.DataDir), port(p))
+			},
+		},
+		// --- Load balancers & gateways ---
+		Spec{
+			ID:          "zoraxy",
+			Name:        "Zoraxy",
+			Summary:     "Modern single-binary reverse proxy, load balancer and router with built-in web UI and ACME SSL.",
+			Category:    "networking",
+			Subcategory: "load-balancers",
+			Website:     "https://zoraxy.aroz.org",
+			Source:      "https://github.com/tobychui/zoraxy",
+			Icon:        "shield",
+			Version:     "v3.3.5",
+			Binaries:    []string{"zoraxy"},
+			MinRAMMB:    48,
+			DefaultPort: 8000,
+			StopTimeout: 20,
+			EnvKey:      "ZORAXY_URL",
+			Artifact: Artifact{
+				Mode:  InstallRaw,
+				Name:  "zoraxy",
+				Arm64: "https://github.com/tobychui/zoraxy/releases/download/v3.3.5/zoraxy_linux_arm64",
+				Amd64: "https://github.com/tobychui/zoraxy/releases/download/v3.3.5/zoraxy_linux_amd64",
+			},
+			Init: func(p Params) string {
+				return fmt.Sprintf("mkdir -p %s %s %s\n", shq(p.DataDir+"/conf"), shq(p.DataDir+"/log"), shq(p.DataDir+"/tmp"))
+			},
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec zoraxy -port=127.0.0.1:%d -mdns=false -conf=%s -dbpath=%s -log=%s -tmp=%s",
+					port(p), shq(p.DataDir+"/conf"), shq(p.DataDir+"/sys.db"), shq(p.DataDir+"/log"), shq(p.DataDir+"/tmp"))
+			},
+		},
+		Spec{
+			ID:          "haproxy",
+			Name:        "HAProxy",
+			Summary:     "High-performance TCP/HTTP load balancer and proxy (edit haproxy.cfg under data dir; container runtime required).",
+			Category:    "networking",
+			Subcategory: "load-balancers",
+			Website:     "https://www.haproxy.org",
+			Source:      "https://github.com/haproxy/haproxy",
+			Icon:        "shield",
+			Version:     "2.8.35",
+			Runtime:     "container",
+			MinRAMMB:    32,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			EnvKey:      "HAPROXY_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "haproxy",
+			},
+			Container: &ContainerSpec{
+				Image:         "haproxy:2.8.35-alpine",
+				ContainerPort: 8080,
+				DataMount:     "/usr/local/etc/haproxy",
+			},
+		},
+		Spec{
+			ID:          "nginx",
+			Name:        "NGINX",
+			Summary:     "High-performance web server, reverse proxy and HTTP load balancer (container runtime required).",
+			Category:    "networking",
+			Subcategory: "load-balancers",
+			Website:     "https://nginx.org",
+			Source:      "https://github.com/nginx/nginx",
+			Icon:        "shield",
+			Version:     "1.30.9",
+			Runtime:     "container",
+			MinRAMMB:    24,
+			DefaultPort: 8080,
+			StopTimeout: 15,
+			EnvKey:      "NGINX_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "nginx",
+			},
+			Container: &ContainerSpec{
+				Image:         "nginx:1.30.9",
+				ContainerPort: 80,
+				DataMount:     "/usr/share/nginx/html",
+			},
+		},
+		Spec{
+			ID:          "nginx-proxy-manager",
+			Name:        "Nginx Proxy Manager",
+			Summary:     "Easy web UI for managing NGINX proxy hosts, redirections and Let's Encrypt certificates (container runtime required).",
+			Category:    "networking",
+			Subcategory: "load-balancers",
+			Website:     "https://nginxproxymanager.com",
+			Source:      "https://github.com/NginxProxyManager/nginx-proxy-manager",
+			Icon:        "shield",
+			Version:     "2.17.1",
+			Runtime:     "container",
+			MinRAMMB:    160,
+			DefaultPort: 81,
+			StopTimeout: 30,
+			EnvKey:      "NPM_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "nginx-proxy-manager",
+			},
+			Container: &ContainerSpec{
+				Image:         "jc21/nginx-proxy-manager:2.17.1",
+				ContainerPort: 81,
+				DataMount:     "/data",
+			},
+		},
+		Spec{
+			ID:          "envoy",
+			Name:        "Envoy",
+			Summary:     "Cloud-native L4/L7 edge and service proxy with dynamic xDS API and admin dashboard (container runtime required).",
+			Category:    "networking",
+			Subcategory: "load-balancers",
+			Website:     "https://www.envoyproxy.io",
+			Source:      "https://github.com/envoyproxy/envoy",
+			Icon:        "shield",
+			Version:     "v1.40.2",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 9901,
+			StopTimeout: 20,
+			EnvKey:      "ENVOY_ADMIN_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "envoy",
+			},
+			Container: &ContainerSpec{
+				Image:         "envoyproxy/envoy:distroless-v1.40.2",
+				ContainerPort: 9901,
+				DataMount:     "/etc/envoy",
+				Cmd:           []string{"-c", "/etc/envoy/envoy.yaml"},
+			},
+		},
+		// --- LAN discovery & Wake-on-LAN ---
+		Spec{
+			ID:          "upsnap",
+			Name:        "UpSnap",
+			Summary:     "Lightweight Wake-on-LAN web app with ping status, schedules and device groups (single PocketBase binary).",
+			Category:    "networking",
+			Subcategory: "lan-discovery",
+			Website:     "https://github.com/seriousm4x/UpSnap",
+			Source:      "https://github.com/seriousm4x/UpSnap",
+			Icon:        "shield",
+			Version:     "5.7.7",
+			Binaries:    []string{"upsnap"},
+			MinRAMMB:    32,
+			DefaultPort: 8090,
+			StopTimeout: 20,
+			HealthPath:  "/api/health",
+			EnvKey:      "UPSNAP_URL",
+			Artifact: Artifact{
+				Mode:    InstallZip,
+				Name:    "upsnap",
+				Arm64:   "https://github.com/seriousm4x/UpSnap/releases/download/5.7.7/UpSnap_5.7.7_linux_arm64.zip",
+				Amd64:   "https://github.com/seriousm4x/UpSnap/releases/download/5.7.7/UpSnap_5.7.7_linux_amd64.zip",
+				Pattern: "upsnap",
+			},
+			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir+"/pb_data")) },
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec upsnap serve --http=127.0.0.1:%d --dir=%s",
+					port(p), shq(p.DataDir+"/pb_data"))
+			},
+		},
+		Spec{
+			ID:          "netalertx",
+			Name:        "NetAlertX",
+			Summary:     "Network intruder detector, LAN scanner and device inventory dashboard with alerts (container runtime required).",
+			Category:    "networking",
+			Subcategory: "lan-discovery",
+			Website:     "https://netalertx.com",
+			Source:      "https://github.com/jokob-sk/NetAlertX",
+			Icon:        "shield",
+			Version:     "26.12.0",
+			Runtime:     "container",
+			MinRAMMB:    128,
+			DefaultPort: 20211,
+			StopTimeout: 30,
+			EnvKey:      "NETALERTX_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "netalertx",
+			},
+			Container: &ContainerSpec{
+				Image:         "jokobsk/netalertx:26.12.0",
+				ContainerPort: 20211,
+				DataMount:     "/data",
+				Env: func(Params) map[string]string {
+					return map[string]string{
+						"PORT": "20211",
+					}
+				},
+			},
+		},
+		// --- Firewalls & WAF ---
+		Spec{
+			ID:          "crowdsec",
+			Name:        "CrowdSec",
+			Summary:     "Collaborative intrusion prevention engine and local API (LAPI) for blocking abusive IPs (container runtime required).",
+			Category:    "networking",
+			Subcategory: "firewall-waf",
+			Website:     "https://www.crowdsec.net",
+			Source:      "https://github.com/crowdsecurity/crowdsec",
+			Icon:        "shield",
+			Version:     "v1.8.3",
+			Runtime:     "container",
+			MinRAMMB:    96,
+			DefaultPort: 8080,
+			StopTimeout: 30,
+			EnvKey:      "CROWDSEC_LAPI_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "crowdsec",
+			},
+			Container: &ContainerSpec{
+				Image:         "crowdsecurity/crowdsec:v1.8.3-slim",
+				ContainerPort: 8080,
+				DataMount:     "/var/lib/crowdsec/data",
+			},
+		},
+		Spec{
+			ID:          "bunkerweb",
+			Name:        "BunkerWeb",
+			Summary:     "Open-source next-gen Web Application Firewall (WAF) built on NGINX with ModSecurity/Coraza rules (container runtime required).",
+			Category:    "networking",
+			Subcategory: "firewall-waf",
+			Website:     "https://www.bunkerweb.io",
+			Source:      "https://github.com/bunkerity/bunkerweb",
+			Icon:        "shield",
+			Version:     "1.6.20",
+			Runtime:     "container",
+			MinRAMMB:    160,
+			DefaultPort: 8080,
+			StopTimeout: 30,
+			EnvKey:      "BUNKERWEB_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "bunkerweb",
+			},
+			Container: &ContainerSpec{
+				Image:         "bunkerity/bunkerweb:1.6.20",
+				ContainerPort: 8080,
+				DataMount:     "/data",
+				Env: func(Params) map[string]string {
+					return map[string]string{
+						"SERVER_NAME": "localhost",
+					}
+				},
+			},
+		},
+		// --- Speed & network diagnostics ---
+		Spec{
+			ID:          "openspeedtest",
+			Name:        "OpenSpeedTest",
+			Summary:     "HTML5 internet and LAN bandwidth speed test server with zero client plugins (container runtime required).",
+			Category:    "networking",
+			Subcategory: "speed-diagnostics",
+			Website:     "https://openspeedtest.com",
+			Source:      "https://github.com/openspeedtest/Speed-Test",
+			Icon:        "shield",
+			Version:     "v2.0.9",
+			Runtime:     "container",
+			MinRAMMB:    32,
+			DefaultPort: 3000,
+			StopTimeout: 15,
+			NoBackup:    true,
+			EnvKey:      "OPENSPEEDTEST_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "openspeedtest",
+			},
+			Container: &ContainerSpec{
+				Image:         "openspeedtest/latest:v2.0.9",
+				ContainerPort: 3000,
+				DataMount:     "/tmp/ost",
+			},
+		},
+		Spec{
+			ID:          "iperf3",
+			Name:        "iperf3",
+			Summary:     "TCP/UDP bandwidth measurement server for testing phone Wi-Fi and LAN throughput (container runtime required).",
+			Category:    "networking",
+			Subcategory: "speed-diagnostics",
+			Website:     "https://iperf.fr",
+			Source:      "https://github.com/esnet/iperf",
+			Icon:        "shield",
+			Version:     "3.22.1",
+			Runtime:     "container",
+			MinRAMMB:    16,
+			DefaultPort: 5201,
+			StopTimeout: 15,
+			NoBackup:    true,
+			NoIngress:   true,
+			EnvKey:      "IPERF3_ADDR",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "iperf3",
+			},
+			Container: &ContainerSpec{
+				Image:         "networkstatic/iperf3:3.22.1",
+				ContainerPort: 5201,
+				DataMount:     "/tmp/iperf3",
+				Cmd:           []string{"-s"},
+			},
+		},
+		Spec{
+			ID:          "netbootxyz",
+			Name:        "netboot.xyz",
+			Summary:     "Network-boot (iPXE) image menu and web UI for installing OSes and recovery tools over LAN (container runtime required).",
+			Category:    "networking",
+			Subcategory: "speed-diagnostics",
+			Website:     "https://netboot.xyz",
+			Source:      "https://github.com/netbootxyz/netboot.xyz",
+			Icon:        "shield",
+			Version:     "0.7.6",
+			Runtime:     "container",
+			MinRAMMB:    48,
+			DefaultPort: 3000,
+			StopTimeout: 25,
+			EnvKey:      "NETBOOTXYZ_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "netbootxyz",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/netbootxyz:0.7.6",
+				ContainerPort: 3000,
+				DataMount:     "/config",
+			},
+		},
+		// --- Relays & STUN/TURN ---
+		Spec{
+			ID:          "coturn",
+			Name:        "coturn",
+			Summary:     "Production-grade STUN and TURN relay server for WebRTC, Matrix voice/video and NAT traversal (container runtime required).",
+			Category:    "networking",
+			Subcategory: "relay-turn",
+			Website:     "https://github.com/coturn/coturn",
+			Source:      "https://github.com/coturn/coturn",
+			Icon:        "shield",
+			Version:     "4.19.2",
+			Runtime:     "container",
+			MinRAMMB:    24,
+			DefaultPort: 3478,
+			StopTimeout: 20,
+			NoBackup:    true,
+			NoIngress:   true,
+			EnvKey:      "COTURN_ADDR",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "coturn",
+			},
+			Container: &ContainerSpec{
+				Image:         "coturn/coturn:4.19.2",
+				ContainerPort: 3478,
+				DataMount:     "/var/lib/coturn",
+			},
+		},
+		Spec{
+			ID:          "derper",
+			Name:        "Tailscale DERP",
+			Summary:     "Self-hosted Tailscale DERP relay server for encrypted peer-to-peer NAT traversal (place certs in data dir; container runtime required).",
+			Category:    "networking",
+			Subcategory: "relay-turn",
+			Website:     "https://tailscale.com/kb/1118/custom-derp-servers",
+			Source:      "https://github.com/fredliang44/derper-docker",
+			Icon:        "shield",
+			Version:     "v1.106.7",
+			Runtime:     "container",
+			MinRAMMB:    24,
+			DefaultPort: 8080,
+			StopTimeout: 20,
+			NoBackup:    true,
+			NoIngress:   true,
+			EnvKey:      "DERPER_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "derper",
+			},
+			Container: &ContainerSpec{
+				Image:         "fredliang/derper:v1.106.7",
+				ContainerPort: 8080,
+				DataMount:     "/app/certs",
+				Env: func(Params) map[string]string {
+					return map[string]string{
+						"DERP_DOMAIN":    "localhost",
+						"DERP_ADDR":      ":8443",
+						"DERP_HTTP_PORT": "8080",
+						"DERP_CERT_MODE": "manual",
+						"DERP_CERT_DIR":  "/app/certs",
+					}
+				},
+			},
+		},
+		// --- Traffic inspection ---
+		Spec{
+			ID:          "mitmweb",
+			Name:        "mitmproxy (mitmweb)",
+			Summary:     "Interactive HTTPS intercepting debugging proxy with live browser UI (proxy on 8080, web UI on 8081; container runtime required).",
+			Category:    "networking",
+			Subcategory: "traffic-inspection",
+			Website:     "https://mitmproxy.org",
+			Source:      "https://github.com/mitmproxy/mitmproxy",
+			Icon:        "shield",
+			Version:     "12.3.2",
+			Runtime:     "container",
+			MinRAMMB:    64,
+			DefaultPort: 8081,
+			StopTimeout: 20,
+			EnvKey:      "MITMWEB_URL",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "mitmweb",
+			},
+			Container: &ContainerSpec{
+				Image:         "mitmproxy/mitmproxy:12.3.2",
+				ContainerPort: 8081,
+				DataMount:     "/home/mitmproxy/.mitmproxy",
+				Cmd:           []string{"mitmweb", "--web-host", "0.0.0.0", "--web-port", "8081"},
+			},
+		},
+		// --- SSH bastions & web terminals ---
+		Spec{
+			ID:          "ttyd",
+			Name:        "ttyd",
+			Summary:     "Tiny single-binary web terminal sharing a shell over HTTP/WebSocket with basic auth enabled by default.",
+			Category:    "networking",
+			Subcategory: "ssh-bastion",
+			Website:     "https://tsl0922.github.io/ttyd/",
+			Source:      "https://github.com/tsl0922/ttyd",
+			Icon:        "shield",
+			Version:     "1.7.7",
+			Binaries:    []string{"ttyd"},
+			MinRAMMB:    16,
+			DefaultPort: 7681,
+			StopTimeout: 15,
+			NoBackup:    true,
+			EnvKey:      "TTYD_URL",
+			Artifact: Artifact{
+				Mode:  InstallRaw,
+				Name:  "ttyd",
+				Arm64: "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64",
+				Amd64: "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64",
+			},
+			Run: func(p Params) string {
+				return fmt.Sprintf("exec ttyd -W -i 127.0.0.1 -p %d -c %s sh",
+					port(p), shq(p.User+":"+p.Password))
+			},
+		},
+		Spec{
+			ID:          "sshwifty",
+			Name:        "Sshwifty",
+			Summary:     "Self-hosted web SSH & Telnet client with connection presets and shared key auth (single Go binary).",
+			Category:    "networking",
+			Subcategory: "ssh-bastion",
+			Website:     "https://github.com/nirui/sshwifty",
+			Source:      "https://github.com/nirui/sshwifty",
+			Icon:        "shield",
+			Version:     "0.4.15-beta-release",
+			Binaries:    []string{"sshwifty"},
+			MinRAMMB:    24,
+			DefaultPort: 8182,
+			StopTimeout: 15,
+			NoBackup:    true,
+			EnvKey:      "SSHWIFTY_URL",
+			Artifact: Artifact{
+				Mode:    InstallTarGz,
+				Name:    "sshwifty",
+				Arm64:   "https://github.com/nirui/sshwifty/releases/download/0.4.15-beta-release-prebuild/sshwifty_0.4.15-beta-release_linux_arm64.tar.gz",
+				Amd64:   "https://github.com/nirui/sshwifty/releases/download/0.4.15-beta-release-prebuild/sshwifty_0.4.15-beta-release_linux_amd64.tar.gz",
+				Pattern: "sshwifty*",
+			},
+			Init: sshwiftyInit,
+			Run:  sshwiftyRun,
+		},
+		Spec{
+			ID:          "endlessh",
+			Name:        "Endlessh",
+			Summary:     "SSH tarpit that traps automated SSH scanners in a slow endless banner loop (container runtime required).",
+			Category:    "networking",
+			Subcategory: "ssh-bastion",
+			Website:     "https://github.com/skeeto/endlessh",
+			Source:      "https://github.com/skeeto/endlessh",
+			Icon:        "shield",
+			Version:     "latest",
+			Runtime:     "container",
+			MinRAMMB:    16,
+			DefaultPort: 2222,
+			StopTimeout: 15,
+			NoBackup:    true,
+			NoIngress:   true,
+			EnvKey:      "ENDLESSH_ADDR",
+			Artifact: Artifact{
+				Mode: InstallContainer,
+				Name: "endlessh",
+			},
+			Container: &ContainerSpec{
+				Image:         "linuxserver/endlessh:latest",
+				ContainerPort: 2222,
+				DataMount:     "/config",
+				Env: func(Params) map[string]string {
+					return map[string]string{
+						"MSGDELAY": "10000",
+						"MAXLINES": "32",
+					}
+				},
 			},
 		},
 	)
@@ -831,5 +1675,58 @@ fi
 func xrayRun(p Params) string {
 	cfg := p.DataDir + "/config.json"
 	return fmt.Sprintf(`sed -i 's|"port": [0-9]*|"port": %d|' %s 2>/dev/null || true; exec xray run -config %s`,
+		port(p), shq(cfg), shq(cfg))
+}
+
+func ratholeInit(p Params) string {
+	cfg := p.DataDir + "/server.toml"
+	return fmt.Sprintf(`mkdir -p %[1]s
+if [ ! -f %[2]s ]; then
+  cat > %[2]s <<EOF
+[server]
+bind_addr = "127.0.0.1:%[3]d"
+default_token = %[4]q
+EOF
+fi
+`, shq(p.DataDir), shq(cfg), port(p), p.Password)
+}
+
+func ratholeRun(p Params) string {
+	cfg := p.DataDir + "/server.toml"
+	return fmt.Sprintf("sed -i 's|^bind_addr = .*|bind_addr = \"127.0.0.1:%d\"|' %s 2>/dev/null || true; exec rathole %s",
+		port(p), shq(cfg), shq(cfg))
+}
+
+func sshwiftyInit(p Params) string {
+	cfg := p.DataDir + "/sshwifty.conf.json"
+	return fmt.Sprintf(`mkdir -p %[1]s
+if [ ! -f %[2]s ]; then
+  cat > %[2]s <<EOF
+{
+  "SharedKey": %[3]s,
+  "DialTimeout": 10,
+  "Servers": [
+    {
+      "ListenInterface": "127.0.0.1",
+      "ListenPort": %[4]d,
+      "InitialTimeout": 3,
+      "ReadTimeout": 60,
+      "WriteTimeout": 60,
+      "HeartbeatTimeout": 20,
+      "ReadDelay": 10,
+      "WriteDelay": 10
+    }
+  ],
+  "Presets": [],
+  "OnlyAllowPresetRemotes": false
+}
+EOF
+fi
+`, shq(p.DataDir), shq(cfg), strconv.Quote(p.Password), port(p))
+}
+
+func sshwiftyRun(p Params) string {
+	cfg := p.DataDir + "/sshwifty.conf.json"
+	return fmt.Sprintf("sed -i 's|\"ListenPort\": [0-9]*|\"ListenPort\": %d|' %s 2>/dev/null || true; SSHWIFTY_CONFIG=%s exec sshwifty",
 		port(p), shq(cfg), shq(cfg))
 }

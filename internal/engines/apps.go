@@ -38,7 +38,7 @@ func buildService(spec svccatalog.Spec) *Engine {
 		Version:       spec.Version,
 		Runtime:       runtime,
 		COOPCOEP:      spec.COOPCOEP,
-		Ingress:       true,
+		Ingress:       !spec.NoIngress,
 		Requires:      spec.Requires,
 		Binaries:      spec.Binaries,
 		MinRAMMB:      spec.MinRAMMB,

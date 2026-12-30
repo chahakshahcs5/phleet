@@ -135,7 +135,7 @@ export default function ServiceDetail() {
               {!placement?.online ? <Badge tone="bad">phone offline</Badge> : null}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
-              <span className="font-mono">{service.hostname || service.slug}</span>
+              <span className="font-mono">{service.ingress && service.hostname ? service.hostname : service.slug}</span>
               <span>{placement?.serverName || service.pinnedServer}</span>
               <span>port {service.port}</span>
               {url ? (
@@ -216,6 +216,8 @@ export default function ServiceDetail() {
                     <a href={url} target="_blank" rel="noreferrer" className="font-mono text-emerald-300/80 hover:text-emerald-200">
                       {url}
                     </a>
+                  ) : !service.ingress ? (
+                    <span className="text-zinc-500">No HTTP web UI (loopback / bridge only)</span>
                   ) : (
                     '—'
                   )}

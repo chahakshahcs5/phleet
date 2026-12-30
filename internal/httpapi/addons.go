@@ -93,7 +93,7 @@ func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
 		v.Icon = eng.Icon
 		v.Ingress = eng.Ingress
 	}
-	if a.Service && a.Hostname != "" {
+	if a.Service && a.Hostname != "" && v.Ingress {
 		scheme := "http"
 		if _, fleetHost := s.Edge(); fleetHost != "" {
 			scheme = "https"
@@ -129,7 +129,7 @@ func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
 	if backups, err := s.st.ListBackups(a.ID, 10); err == nil {
 		v.Backups = backups
 	}
-	if a.Hostname != "" && (a.Service || a.Kind == engines.KindObjectStore) {
+	if a.Hostname != "" && ((a.Service && v.Ingress) || a.Kind == engines.KindObjectStore) {
 		scheme := "http"
 		if _, fleetHost := s.Edge(); fleetHost != "" {
 			scheme = "https"
@@ -842,7 +842,7 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 	}
 	owner := s.requestOwner(r)
 	hostname := ""
-	if service {
+	if service && eng.Ingress {
 		if s.OwnerPrefix() {
 			hostname, err = s.uniqueResourceHost("svc-", owner, name, true)
 		} else {
@@ -852,7 +852,7 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 			apiErr(w, 500, err)
 			return
 		}
-	} else if eng.Kind == engines.KindObjectStore {
+	} else if !service && eng.Kind == engines.KindObjectStore {
 		if s.OwnerPrefix() {
 			hostname, err = s.uniqueResourceHost("s3-", owner, name, true)
 		} else {

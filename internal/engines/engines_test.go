@@ -201,7 +201,7 @@ func TestServiceCatalogue(t *testing.T) {
 		if !ok {
 			t.Fatalf("service %q missing", id)
 		}
-		if !e.Service || e.Kind != KindService || e.Category == "" || e.Subcategory == "" || e.Version == "" || !e.Ingress {
+		if !e.Service || e.Kind != KindService || e.Category == "" || e.Subcategory == "" || e.Version == "" {
 			t.Fatalf("service %q metadata is incomplete: %+v", id, e)
 		}
 		if e.Install == nil || e.Run == nil {
@@ -570,5 +570,11 @@ func TestAllServicesHaveSubcategory(t *testing.T) {
 	}
 	if count == 0 {
 		t.Fatal("expected catalogue services")
+	}
+	if e, ok := Get("coredns"); !ok || e.Ingress {
+		t.Fatalf("coredns must have Ingress=false, got ok=%v ingress=%v", ok, e != nil && e.Ingress)
+	}
+	if e, ok := Get("caddy"); !ok || !e.Ingress {
+		t.Fatalf("caddy must have Ingress=true, got ok=%v ingress=%v", ok, e != nil && e.Ingress)
 	}
 }

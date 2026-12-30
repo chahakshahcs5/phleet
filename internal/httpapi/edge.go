@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"phleet/internal/edge"
+	"phleet/internal/engines"
 )
 
 // Edge state is reloaded by the control plane when edge.json or cloudflare.json
@@ -144,6 +145,11 @@ func (s *Server) httpHostnameRegistered(host string) bool {
 		return true
 	}
 	if a, err := s.st.GetAddonByHostname(host); err == nil && (a.Service || a.Kind == "objectstore") {
+		if a.Service {
+			if eng, ok := engines.Get(a.Engine); ok && !eng.Ingress {
+				return false
+			}
+		}
 		return true
 	}
 	return false
