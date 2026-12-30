@@ -307,7 +307,7 @@ func (s *Server) removePlacement(p model.Project, pl model.Placement) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			_, _ = s.hub.Call(ctx, pl.ServerID, agentproto.TypeAppControl,
-				agentproto.AppControlRequest{Slug: p.Slug, Action: "delete"})
+				agentproto.AppControlRequest{Slug: p.Slug, Action: "delete", PurgeData: true})
 		}()
 	}
 	if err := s.st.DeletePlacement(p.ID, pl.ServerID); err != nil {

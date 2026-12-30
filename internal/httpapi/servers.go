@@ -129,7 +129,7 @@ func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request) {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 			_, _ = s.hub.Call(ctx, id, agentproto.TypeAppControl,
-				agentproto.AppControlRequest{Slug: p.Slug, Action: "delete"})
+				agentproto.AppControlRequest{Slug: p.Slug, Action: "delete", PurgeData: true})
 			cancel()
 		}
 	}

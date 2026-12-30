@@ -27,6 +27,50 @@ import (
 
 const addonProvisionTimeout = 20 * time.Minute
 
+// provisionRun tracks an in-flight addon provisioning so a concurrent delete
+// can cancel it instead of racing with directory creation and process start.
+type provisionRun struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (a *Agent) beginProvision(slug string, cancel context.CancelFunc) *provisionRun {
+	run := &provisionRun{cancel: cancel, done: make(chan struct{})}
+	a.provMu.Lock()
+	if a.provisions == nil {
+		a.provisions = map[string]*provisionRun{}
+	}
+	if old := a.provisions[slug]; old != nil {
+		old.cancel()
+	}
+	a.provisions[slug] = run
+	a.provMu.Unlock()
+	return run
+}
+
+func (a *Agent) endProvision(slug string, run *provisionRun) {
+	a.provMu.Lock()
+	if a.provisions[slug] == run {
+		delete(a.provisions, slug)
+	}
+	a.provMu.Unlock()
+	close(run.done)
+}
+
+func (a *Agent) cancelProvision(slug string, wait time.Duration) {
+	a.provMu.Lock()
+	run := a.provisions[slug]
+	a.provMu.Unlock()
+	if run == nil {
+		return
+	}
+	run.cancel()
+	select {
+	case <-run.done:
+	case <-time.After(wait):
+	}
+}
+
 func (a *Agent) addonEmitter() func(agentproto.AddonEvent) {
 	return func(ev agentproto.AddonEvent) {
 		_ = a.send(agentproto.TypeAddonEvent, "", ev)
@@ -253,7 +297,15 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 	status := func(s, errMsg string) {
 		emit(agentproto.AddonEvent{AddonID: spec.AddonID, Phase: "status", Status: s, Error: errMsg})
 	}
+	var p *appProcess
 	fail := func(msg string) {
+		if p != nil {
+			p.mu.Lock()
+			p.status = "failed"
+			p.lastError = msg
+			p.mu.Unlock()
+			a.saveApps()
+		}
 		logf("error: %s", msg)
 		status("failed", msg)
 	}
@@ -276,20 +328,42 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		return
 	}
 
+	runCtx, runCancel := context.WithCancel(a.ctx)
+	run := a.beginProvision(spec.Slug, runCancel)
+	defer func() {
+		runCancel()
+		a.endProvision(spec.Slug, run)
+	}()
+
 	a.addonMu.Lock()
 	defer a.addonMu.Unlock()
 
-	p := a.ensureApp(spec.Slug, spec.Name, spec.Port)
+	p = a.ensureApp(spec.Slug, spec.Name, spec.Port)
+	// Record the provisioning target on the supervisor entry immediately.
+	// startProcess only stores the full spec after a successful spawn, so a
+	// failed start (for example a port conflict) used to leave delete with no
+	// data directory to purge.
 	p.mu.Lock()
+	p.spec.Addon = true
+	p.spec.AddonID = spec.AddonID
+	p.spec.Name = spec.Name
+	p.spec.Port = spec.Port
+	p.spec.Role = spec.Role
+	p.spec.Epoch = spec.Epoch
+	p.spec.DataDir = dir
+	p.spec.ReleaseDir = dir
 	p.deploying = true
+	p.status = "provisioning"
+	p.lastError = ""
 	p.mu.Unlock()
+	a.saveApps()
 	defer func() {
 		p.mu.Lock()
 		p.deploying = false
 		p.mu.Unlock()
 	}()
 
-	ctx, cancel := context.WithTimeout(a.ctx, addonProvisionTimeout)
+	ctx, cancel := context.WithTimeout(runCtx, addonProvisionTimeout)
 	defer cancel()
 
 	status("provisioning", "")
@@ -298,7 +372,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		if eng.Runtime == "container" {
 			logf("bootstrapping container runtime for %s (one-time setup)", eng.Name)
 			cmdStr := engines.ContainerRuntimeInstallScript()
-			if err := a.runCommand(ctx, a.home, a.shPath, []string{"-c", cmdStr}, os.Environ(), func(line string) {
+			if err := a.runEngineCommand(ctx, a.home, a.shPath, []string{"-c", cmdStr}, os.Environ(), func(line string) {
 				logf("runtime: %s", line)
 			}); err != nil {
 				fail("container runtime install failed: " + err.Error())
@@ -340,7 +414,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 			} else {
 				cmdStr = engines.InstallScriptAs(eng, paramsForSpec(spec), a.pkgManager, elevate)
 			}
-			if err := a.runCommand(ctx, a.home, a.shPath, []string{"-c", cmdStr}, os.Environ(), func(line string) {
+			if err := a.runEngineCommand(ctx, a.home, a.shPath, []string{"-c", cmdStr}, os.Environ(), func(line string) {
 				logf("install: %s", line)
 			}); err != nil {
 				fail("install failed: " + err.Error())
@@ -370,6 +444,10 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 	}
 	params = plan.Params
 
+	if ctx.Err() != nil {
+		fail("provisioning cancelled")
+		return
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		fail("cannot create data directory: " + err.Error())
 		return
@@ -389,7 +467,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 				Host: spec.PrimaryHost, Port: spec.PrimaryPort,
 				User: spec.ReplicaUser, Password: spec.ReplicaPass,
 			})
-			if err := a.runCommand(ctx, dir, a.shPath, []string{"-c", script}, os.Environ(), func(line string) {
+			if err := a.runEngineCommand(ctx, dir, a.shPath, []string{"-c", script}, os.Environ(), func(line string) {
 				logf("standby: %s", line)
 			}); err != nil {
 				_ = os.RemoveAll(dir)
@@ -399,7 +477,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		} else {
 			logf("initialising %s in %s", eng.Name, dir)
 			if script := eng.Init(params); script != "" {
-				if err := a.runCommand(ctx, dir, a.shPath, []string{"-c", script}, os.Environ(), func(line string) {
+				if err := a.runEngineCommand(ctx, dir, a.shPath, []string{"-c", script}, os.Environ(), func(line string) {
 					logf("init: %s", line)
 				}); err != nil {
 					_ = os.RemoveAll(dir)
@@ -423,6 +501,10 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 			fail("cannot write config files: " + err.Error())
 			return
 		}
+	}
+	if ctx.Err() != nil {
+		fail("provisioning cancelled")
+		return
 	}
 
 	lagCmd := ""
@@ -480,7 +562,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 
 	if spec.Role != "standby" {
 		if script := eng.PostStart(params); script != "" {
-			if err := a.runCommand(ctx, dir, a.shPath, []string{"-c", script}, os.Environ(), func(line string) {
+			if err := a.runEngineCommand(ctx, dir, a.shPath, []string{"-c", script}, os.Environ(), func(line string) {
 				logf("setup: %s", line)
 			}); err != nil {
 				a.stopProcess(p)
@@ -551,6 +633,10 @@ func (a *Agent) addonControl(req agentproto.AddonControlRequest) error {
 	if !slugRe.MatchString(req.Slug) {
 		return errors.New("invalid slug")
 	}
+	if req.Action == "delete" {
+		return a.deleteWorkload(req.Slug, req.PurgeData, req.DataDir,
+			filepath.Join(a.addonRoot(), req.Slug+"-replica"))
+	}
 	a.appsMu.Lock()
 	p := a.apps[req.Slug]
 	a.appsMu.Unlock()
@@ -576,27 +662,6 @@ func (a *Agent) addonControl(req agentproto.AddonControlRequest) error {
 	case "stop":
 		a.stopProcess(p)
 		a.saveApps()
-		return nil
-	case "delete":
-		a.stopProcess(p)
-		a.appsMu.Lock()
-		delete(a.apps, req.Slug)
-		a.appsMu.Unlock()
-		a.saveApps()
-		_ = os.Remove(filepath.Join(a.appBase(req.Slug), "logs", "app.log"))
-		if req.PurgeData && spec.DataDir != "" {
-			dir, err := a.addonDir(spec.DataDir)
-			if err == nil {
-				rootfs := filepath.Join(dir, "rootfs")
-				if st, serr := os.Stat(rootfs); serr == nil && st.IsDir() {
-					if rerr := removeRuriRootfsViaHelper(a.ctx, rootfs); rerr != nil {
-						a.log.Warn("rurid rootfs cleanup failed", "slug", req.Slug, "rootfs", rootfs, "err", rerr)
-					}
-				}
-				_ = os.RemoveAll(dir)
-			}
-			_ = os.RemoveAll(a.appBase(req.Slug))
-		}
 		return nil
 	default:
 		return fmt.Errorf("unknown action %q", req.Action)
@@ -716,7 +781,7 @@ func (a *Agent) handleAddonBackup(req agentproto.AddonBackupRequest, emit func(a
 	defer cancel()
 
 	logf("writing %s backup", eng.Name)
-	if err := a.runCommand(ctx, dir, a.shPath, []string{"-c", eng.Backup(params, dest)}, os.Environ(), func(line string) {
+	if err := a.runEngineCommand(ctx, dir, a.shPath, []string{"-c", eng.Backup(params, dest)}, os.Environ(), func(line string) {
 		logf("%s: %s", eng.ID, line)
 	}); err != nil {
 		_ = os.Remove(dest)
@@ -870,7 +935,7 @@ func (a *Agent) handleAddonRestore(req agentproto.AddonRestoreRequest, emit func
 			safety := filepath.Join(backupDir, "pre-restore-"+time.Now().Format("20060102-150405")+backupExt(eng))
 			logf("pre-restore snapshot: %s", safety)
 			scctx, scancel := context.WithTimeout(ctx, 15*time.Minute)
-			err := a.runCommand(scctx, dir, a.shPath, []string{"-c", eng.Backup(params, safety)}, os.Environ(), func(line string) {
+			err := a.runEngineCommand(scctx, dir, a.shPath, []string{"-c", eng.Backup(params, safety)}, os.Environ(), func(line string) {
 				logf("snapshot: %s", line)
 			})
 			scancel()
@@ -899,7 +964,7 @@ func (a *Agent) handleAddonRestore(req agentproto.AddonRestoreRequest, emit func
 		}
 	}
 	logf("restoring %s", eng.Name)
-	if err := a.runCommand(ctx, dir, a.shPath, []string{"-c", eng.Restore(params, dest)}, os.Environ(), func(line string) {
+	if err := a.runEngineCommand(ctx, dir, a.shPath, []string{"-c", eng.Restore(params, dest)}, os.Environ(), func(line string) {
 		logf("%s: %s", eng.ID, line)
 	}); err != nil {
 		fail("restore failed: " + err.Error())
@@ -960,7 +1025,7 @@ func (a *Agent) handleAddonPromote(req agentproto.AddonPromoteRequest, emit func
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
 	defer cancel()
 	emit(agentproto.AddonEvent{AddonID: req.AddonID, Phase: "log", Line: "promoting standby to primary"})
-	if err := a.runCommand(ctx, spec.DataDir, a.shPath, []string{"-c", eng.Promote(params)}, os.Environ(), func(line string) {
+	if err := a.runEngineCommand(ctx, spec.DataDir, a.shPath, []string{"-c", eng.Promote(params)}, os.Environ(), func(line string) {
 		emit(agentproto.AddonEvent{AddonID: req.AddonID, Phase: "log", Line: strings.TrimSpace(line)})
 	}); err != nil {
 		return fmt.Errorf("promotion failed: %w", err)

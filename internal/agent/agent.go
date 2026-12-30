@@ -85,6 +85,8 @@ type Agent struct {
 	appsSaveMu sync.Mutex
 	deployMu   sync.Mutex
 	addonMu    sync.Mutex
+	provMu     sync.Mutex
+	provisions map[string]*provisionRun
 
 	taskMu         sync.Mutex
 	tasks          map[string]agentproto.TaskSpec
@@ -144,6 +146,7 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 		sessions:       map[string]*ptySession{},
 		apps:           map[string]*appProcess{},
 		appsPath:       filepath.Join(cfg.StateDir, "apps.json"),
+		provisions:     map[string]*provisionRun{},
 		tasks:          map[string]agentproto.TaskSpec{},
 		taskStates:     map[string]taskState{},
 		taskRunning:    map[string]bool{},
@@ -872,6 +875,8 @@ func (a *Agent) appStatuses() []agentproto.AppStatus {
 			Name:         p.spec.Name,
 			Slug:         p.spec.Slug,
 			Kind:         p.spec.Kind,
+			Addon:        p.spec.Addon,
+			AddonID:      p.spec.AddonID,
 			Role:         p.spec.Role,
 			Epoch:        p.spec.Epoch,
 			State:        p.status,

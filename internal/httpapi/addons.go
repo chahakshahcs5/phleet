@@ -918,17 +918,19 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 		kind = "service"
 	}
 	_ = s.st.AddEvent("ui", kind+".create", a.ID, fmt.Sprintf("%s (%s) on %s", name, eng.Name, serverID))
+	// Publish the optimistic state before starting the worker so the response
+	// and background provisioning never race on the same struct.
+	a.Status = "provisioning"
 	if s.bridges != nil && bridgePort > 0 {
 		s.bridgeSyncSoon(a)
 	}
 	// Provision in the background: pkg install and initdb can take minutes
 	// and must not hold the HTTP request open through the edge.
-	go func() {
-		if err := s.provisionAddon(a); err != nil {
-			s.log.Warn("provision "+kind, "id", a.Slug, "err", err)
+	go func(created model.Addon) {
+		if err := s.provisionAddon(created); err != nil {
+			s.log.Warn("provision "+kind, "id", created.Slug, "err", err)
 		}
-	}()
-	a.Status = "provisioning"
+	}(a)
 	writeJSON(w, 201, map[string]any{kind: s.buildAddonView(a, true)})
 }
 
@@ -1023,6 +1025,26 @@ func (s *Server) handleDeleteAddon(w http.ResponseWriter, r *http.Request) {
 // deletes the row. It does not check bindings; callers decide whether that is
 // allowed.
 func (s *Server) deleteAddon(ctx context.Context, a model.Addon, purge bool) error {
+	// Clean up on the phones before removing control-plane records. If an
+	// online phone cannot stop and purge the workload, keep the row so the
+	// delete can be retried instead of orphaning processes and data.
+	placements, _ := s.st.ListAddonPlacements(a.ID)
+	for _, pl := range placements {
+		if !s.hub.Online(pl.ServerID) {
+			continue
+		}
+		dataDir := a.DataDir
+		if pl.Role == "standby" {
+			dataDir = s.standbyDataDir(pl.ServerID, a.Slug)
+		}
+		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		_, err := s.hub.Call(callCtx, pl.ServerID, agentproto.TypeAddonControl,
+			agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete", PurgeData: purge, DataDir: dataDir})
+		cancel()
+		if err != nil && !strings.Contains(err.Error(), "not installed") {
+			return fmt.Errorf("could not delete %s on %s: %w", a.Name, pl.ServerID, err)
+		}
+	}
 	if s.bridges != nil {
 		s.bridges.stop(a.ID)
 	}
@@ -1038,17 +1060,6 @@ func (s *Server) deleteAddon(ctx context.Context, a model.Addon, purge bool) err
 		s.releaseUnusedAddonPort(a.ID, addonPublicProto(a), a.PublicPort)
 	}
 	s.stopAddonRelays(a)
-	// A standby lives on another phone; stop it too, not just the primary.
-	placements, _ := s.st.ListAddonPlacements(a.ID)
-	for _, pl := range placements {
-		if !s.hub.Online(pl.ServerID) {
-			continue
-		}
-		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		_, _ = s.hub.Call(callCtx, pl.ServerID, agentproto.TypeAddonControl,
-			agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete", PurgeData: purge})
-		cancel()
-	}
 	// Remove stored backups before the rows disappear.
 	if backups, err := s.st.ListBackups(a.ID, 200); err == nil {
 		for _, b := range backups {
@@ -1809,8 +1820,16 @@ func (s *Server) handleDeleteAddonPlacement(w http.ResponseWriter, r *http.Reque
 	}
 	keep := truthy(r.URL.Query().Get("keep"))
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	dataDir := a.DataDir
+	if placements, perr := s.st.ListAddonPlacements(a.ID); perr == nil {
+		for _, pl := range placements {
+			if pl.ServerID == serverID && pl.Role == "standby" {
+				dataDir = s.standbyDataDir(serverID, a.Slug)
+			}
+		}
+	}
 	_, callErr := s.hub.Call(ctx, serverID, agentproto.TypeAddonControl,
-		agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete", PurgeData: !keep})
+		agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete", PurgeData: !keep, DataDir: dataDir})
 	cancel()
 	if callErr != nil && !strings.Contains(callErr.Error(), "not installed") {
 		apiErr(w, http.StatusBadGateway, fmt.Errorf("could not remove the copy on %s: %w", serverID, callErr))
@@ -2407,7 +2426,7 @@ func (s *Server) syncAddonStatus(serverID string, app agentproto.AppStatus) (boo
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			_, _ = s.hub.Call(ctx, serverID, agentproto.TypeAddonControl,
-				agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete"})
+				agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete", PurgeData: true, DataDir: a.DataDir})
 		}()
 		return true, nil
 	}

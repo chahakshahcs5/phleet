@@ -561,12 +561,33 @@ func writeEnvFile(path string, env map[string]string) {
 }
 
 func (a *Agent) runCommand(ctx context.Context, dir, name string, args []string, env []string, onLine func(string)) error {
+	return a.runCommandInternal(ctx, dir, name, args, env, onLine, false)
+}
+
+// runEngineCommand runs engine install/init/backup/restore scripts. Unlike
+// ordinary build/app commands, these scripts install static binaries under
+// the agent's state directory ($PHLEET_STATE_DIR/bin), which may be a custom
+// --state path. Re-inject the path after sanitizing the environment so apps
+// and project builds still never inherit it.
+func (a *Agent) runEngineCommand(ctx context.Context, dir, name string, args []string, env []string, onLine func(string)) error {
+	return a.runCommandInternal(ctx, dir, name, args, env, onLine, true)
+}
+
+func (a *Agent) runCommandInternal(ctx context.Context, dir, name string, args []string, env []string, onLine func(string), includeStateDir bool) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	prepareCommandGroup(cmd)
 	cmd.Dir = dir
 	// Callers append cache/override variables to appEnv; collapse duplicates
 	// so the last value wins instead of relying on the child's env lookup.
-	cmd.Env = envFromMap(envToMap(sanitizeEnv(env)))
+	envMap := envToMap(sanitizeEnv(env))
+	if includeStateDir {
+		stateDir := a.cfg.StateDir
+		if stateDir == "" {
+			stateDir = filepath.Join(a.home, ".phleet")
+		}
+		envMap["PHLEET_STATE_DIR"] = stateDir
+	}
+	cmd.Env = envFromMap(envMap)
 	pr, pw := io.Pipe()
 	cmd.Stdout = pw
 	cmd.Stderr = pw

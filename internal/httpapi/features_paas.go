@@ -593,7 +593,7 @@ func (s *Server) destroyPreviewProject(p model.Project) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		_, _ = s.hub.Call(ctx, pl.ServerID, agentproto.TypeAppControl, agentproto.AppControlRequest{Slug: p.Slug, Action: "delete"})
+		_, _ = s.hub.Call(ctx, pl.ServerID, agentproto.TypeAppControl, agentproto.AppControlRequest{Slug: p.Slug, Action: "delete", PurgeData: true})
 		cancel()
 	}
 	_ = s.st.DeleteProject(p.ID)

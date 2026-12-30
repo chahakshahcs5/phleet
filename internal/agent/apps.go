@@ -880,24 +880,98 @@ func (a *Agent) appReleases(slug string) (agentproto.AppReleasesResponse, error)
 }
 
 func (a *Agent) deleteApp(slug string) error {
+	return a.deleteWorkload(slug, false, "")
+}
+
+// deleteWorkload stops a supervised app/addon (if present), releases its
+// listeners and removes its supervisor state. When purge is true it also
+// removes the app directory and any workload data directories. It is
+// idempotent so cleanup works even when the workload failed before the
+// supervisor stored a full spec or after an agent restart.
+func (a *Agent) deleteWorkload(slug string, purge bool, dataDir string, extraDirs ...string) error {
+	if !slugRe.MatchString(slug) {
+		return errors.New("invalid slug")
+	}
+	a.cancelProvision(slug, 8*time.Second)
 	a.appsMu.Lock()
 	p := a.apps[slug]
 	a.appsMu.Unlock()
-	if p == nil {
+	spec := AppSpec{Slug: slug}
+	if p != nil {
+		p.mu.Lock()
+		spec = p.spec
+		p.mu.Unlock()
+		a.stopProcess(p)
+		a.appCPUMu.Lock()
+		delete(a.appCPU, slug)
+		a.appCPUMu.Unlock()
+		if p.proxy != nil {
+			p.proxy.close()
+			p.proxy = nil
+		}
+		a.appsMu.Lock()
+		if a.apps[slug] == p {
+			delete(a.apps, slug)
+		}
+		a.appsMu.Unlock()
+	}
+	if spec.AddonID != "" {
+		a.stopRelay(spec.AddonID)
+	}
+	// The release/log directory is owned by the agent and is always removed on
+	// delete. Data directories are kept unless the caller asked for a purge.
+	_ = os.RemoveAll(a.appBase(slug))
+	a.saveApps()
+	if !purge {
 		return nil
 	}
-	a.stopProcess(p)
-	a.appCPUMu.Lock()
-	delete(a.appCPU, slug)
-	a.appCPUMu.Unlock()
-	if p.proxy != nil {
-		p.proxy.close()
-		p.proxy = nil
+	type cleanTarget struct {
+		path   string
+		marker bool // require the phleet marker for derived paths
 	}
-	a.appsMu.Lock()
-	delete(a.apps, slug)
-	a.appsMu.Unlock()
-	a.saveApps()
+	targets := []cleanTarget{}
+	add := func(path string, marker bool) {
+		path = strings.TrimSpace(path)
+		if path != "" {
+			targets = append(targets, cleanTarget{path: path, marker: marker})
+		}
+	}
+	add(dataDir, false)
+	add(spec.DataDir, false)
+	for _, d := range extraDirs {
+		add(d, false)
+	}
+	add(filepath.Join(a.addonRoot(), slug), true)
+	add(filepath.Join(a.serviceRoot(), slug), true)
+	add(filepath.Join(a.addonRoot(), slug+"-replica"), true)
+	seen := map[string]bool{}
+	for _, t := range targets {
+		dir, err := a.addonDir(t.path)
+		if err != nil {
+			continue
+		}
+		if dir == a.addonRoot() || dir == a.serviceRoot() || seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		if _, err := os.Lstat(dir); err != nil {
+			continue
+		}
+		if t.marker {
+			if _, err := os.Stat(filepath.Join(dir, ".phleet-addon")); err != nil {
+				continue
+			}
+		}
+		rootfs := filepath.Join(dir, "rootfs")
+		if st, serr := os.Stat(rootfs); serr == nil && st.IsDir() {
+			if rerr := removeRuriRootfsViaHelper(a.ctx, rootfs); rerr != nil {
+				a.log.Warn("rurid rootfs cleanup failed", "slug", slug, "rootfs", rootfs, "err", rerr)
+			}
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			a.log.Warn("workload data cleanup failed", "slug", slug, "dir", dir, "err", err)
+		}
+	}
 	return nil
 }
 
@@ -921,7 +995,7 @@ func (a *Agent) appControl(req agentproto.AppControlRequest) error {
 	case "rollback":
 		return a.rollbackApp(req.Slug, req.Release)
 	case "delete":
-		return a.deleteApp(req.Slug)
+		return a.deleteWorkload(req.Slug, true, "")
 	default:
 		return fmt.Errorf("unknown action %q", req.Action)
 	}

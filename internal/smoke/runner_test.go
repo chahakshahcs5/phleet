@@ -1,6 +1,7 @@
 package smoke
 
 import (
+	"os"
 	"runtime"
 	"testing"
 	"time"
@@ -51,6 +52,31 @@ func TestRunEngineSynthetic(t *testing.T) {
 	res = runEngine(bad, Options{WorkDir: work, Timeout: 3 * time.Second, Keep: true})
 	if res.Status != StatusFail || res.LogPath == "" {
 		t.Fatalf("synthetic failing engine should fail and keep log: %+v", res)
+	}
+}
+
+func TestRunEngineRelativeWorkDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("catalog runtime smoke uses POSIX shell")
+	}
+	dir := t.TempDir()
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(oldWD) }()
+	eng := &engines.Engine{
+		ID: "relative-work", Name: "Relative Work", Kind: engines.KindService, Service: true,
+		Test:   &engines.TestSpec{Tier: "binary", Probe: "tcp"},
+		Run:    func(engines.Params) string { return "exec sleep 60" },
+		Health: func(engines.Params) string { return "test -d \"$TMPDIR\" && test -d \"$HOME\"" },
+	}
+	res := runEngine(eng, Options{WorkDir: "smoke-work", Timeout: 10 * time.Second})
+	if res.Status != StatusPass {
+		t.Fatalf("relative workdir engine should pass: %+v", res)
 	}
 }
 

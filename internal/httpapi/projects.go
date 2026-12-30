@@ -1842,6 +1842,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	taskServers := map[string]bool{}
+	var cleanupErrs []string
 	for _, target := range targets {
 		if tasks, err := s.st.ListTasksForProject(target.ID); err == nil {
 			for _, task := range tasks {
@@ -1855,10 +1856,17 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-			_, _ = s.hub.Call(ctx, pl.ServerID, agentproto.TypeAppControl,
-				agentproto.AppControlRequest{Slug: target.Slug, Action: "delete"})
+			_, err := s.hub.Call(ctx, pl.ServerID, agentproto.TypeAppControl,
+				agentproto.AppControlRequest{Slug: target.Slug, Action: "delete", PurgeData: true})
 			cancel()
+			if err != nil && !strings.Contains(err.Error(), "not installed") {
+				cleanupErrs = append(cleanupErrs, fmt.Sprintf("%s on %s: %v", target.Name, pl.ServerID, err))
+			}
 		}
+	}
+	if len(cleanupErrs) > 0 {
+		apiErr(w, http.StatusBadGateway, fmt.Errorf("could not remove app files on the phone: %s", strings.Join(cleanupErrs, "; ")))
+		return
 	}
 	// The apps are stopped; now remove the databases that belong to the stack.
 	for _, a := range deleteAddons {
@@ -2488,9 +2496,6 @@ func (s *Server) syncAppStatus(serverID string, app agentproto.AppStatus) {
 }
 
 func (s *Server) cleanupOrphanApp(serverID string, p model.Project, app agentproto.AppStatus) {
-	if app.State == "" || app.State == "stopped" || app.State == "unknown" {
-		return
-	}
 	// A project with no placements at all is also orphaned. Previously this
 	// returned early, which is exactly the "deleted while offline" case.
 	key := serverID + "/" + p.Slug
@@ -2509,11 +2514,12 @@ func (s *Server) cleanupOrphanApp(serverID string, p model.Project, app agentpro
 		}
 	}
 	s.orphanMu.Unlock()
-	s.log.Info("stopping orphaned app", "server", serverID, "slug", p.Slug)
+	s.log.Info("cleaning up orphaned app", "server", serverID, "slug", p.Slug)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		_, _ = s.hub.Call(ctx, serverID, agentproto.TypeAppControl, agentproto.AppControlRequest{Slug: p.Slug, Action: "delete"})
+		_, _ = s.hub.Call(ctx, serverID, agentproto.TypeAppControl,
+			agentproto.AppControlRequest{Slug: p.Slug, Action: "delete", PurgeData: true})
 	}()
 	_ = s.st.AddEvent("scheduler", "placement.orphan_removed", p.ID, serverID)
 }
@@ -2523,7 +2529,7 @@ func (s *Server) cleanupOrphanApp(serverID string, p model.Project, app agentpro
 // while its phone is offline: the rows are gone, the app is still running, and
 // nothing else would ever tell the agent to stop it.
 func (s *Server) cleanupUnknownApp(serverID string, app agentproto.AppStatus) {
-	if app.Slug == "" || app.State == "" || app.State == "stopped" || app.State == "unknown" {
+	if app.Slug == "" {
 		return
 	}
 	key := "unknown:" + serverID + "/" + app.Slug
@@ -2535,12 +2541,17 @@ func (s *Server) cleanupUnknownApp(serverID string, app agentproto.AppStatus) {
 	}
 	s.orphans[key] = time.Now()
 	s.orphanMu.Unlock()
-	s.log.Info("stopping unknown app", "server", serverID, "slug", app.Slug)
+	s.log.Info("cleaning up unknown workload", "server", serverID, "slug", app.Slug, "addon", app.Addon)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		if app.Addon || app.AddonID != "" {
+			_, _ = s.hub.Call(ctx, serverID, agentproto.TypeAddonControl,
+				agentproto.AddonControlRequest{AddonID: app.AddonID, Slug: app.Slug, Action: "delete", PurgeData: true})
+			return
+		}
 		_, _ = s.hub.Call(ctx, serverID, agentproto.TypeAppControl,
-			agentproto.AppControlRequest{Slug: app.Slug, Action: "delete"})
+			agentproto.AppControlRequest{Slug: app.Slug, Action: "delete", PurgeData: true})
 	}()
 	_ = s.st.AddEvent("scheduler", "workload.unknown_removed", serverID, app.Slug)
 }

@@ -346,6 +346,7 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 	started := time.Now()
 	res = Result{ID: eng.ID, Name: eng.Name, Tier: eng.Test.Tier, Probe: eng.Test.Probe}
 	root := opts.WorkDir
+	cleanupRoot := false
 	if root == "" {
 		var err error
 		root, err = os.MkdirTemp("", "phleet-smoke-")
@@ -356,6 +357,17 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 			res.DurationMS = time.Since(started).Milliseconds()
 			return res
 		}
+		cleanupRoot = true
+	}
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	if cleanupRoot {
+		defer func() {
+			if !opts.Keep && !(opts.KeepFailed && res.Status == StatusFail) {
+				_ = os.RemoveAll(root)
+			}
+		}()
 	}
 	work := filepath.Join(root, safeDirName(eng.ID))
 	_ = os.RemoveAll(work)
@@ -561,6 +573,14 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 			return fail("health", "not healthy before timeout: "+lastHealthErr.Error())
 		}
 		return fail("health", "not healthy before timeout")
+	}
+	// A command can pass its health check and exit immediately afterwards.
+	// Give the process a brief settle window so a crash-on-start is reported
+	// as a failure instead of a false pass.
+	select {
+	case <-proc.done:
+		return fail("process", fmt.Sprintf("exited after health check: %v", proc.waitErr))
+	case <-time.After(50 * time.Millisecond):
 	}
 
 	if eng.PostStart != nil {

@@ -183,6 +183,7 @@ func (s *Server) handleRetireServer(w http.ResponseWriter, r *http.Request) {
 	}
 	// Stop project replicas while the connection is still usable.
 	if placements, err := s.st.ListPlacementsForServer(id); err == nil {
+		var cleanupErrs []string
 		for _, pl := range placements {
 			if !s.hub.Online(id) {
 				break
@@ -192,9 +193,16 @@ func (s *Server) handleRetireServer(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-			_, _ = s.hub.Call(ctx, id, agentproto.TypeAppControl,
-				agentproto.AppControlRequest{Slug: p.Slug, Action: "delete"})
+			_, err = s.hub.Call(ctx, id, agentproto.TypeAppControl,
+				agentproto.AppControlRequest{Slug: p.Slug, Action: "delete", PurgeData: true})
 			cancel()
+			if err != nil && !strings.Contains(err.Error(), "not installed") {
+				cleanupErrs = append(cleanupErrs, fmt.Sprintf("%s: %v", p.Name, err))
+			}
+		}
+		if len(cleanupErrs) > 0 {
+			apiErr(w, http.StatusBadGateway, fmt.Errorf("could not remove app files on the phone: %s", strings.Join(cleanupErrs, "; ")))
+			return
 		}
 	}
 	if body.PurgeAddons {
@@ -210,9 +218,13 @@ func (s *Server) handleRetireServer(w http.ResponseWriter, r *http.Request) {
 			if !isPrimary {
 				if s.hub.Online(id) {
 					callCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-					_, _ = s.hub.Call(callCtx, id, agentproto.TypeAddonControl,
-						agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete", PurgeData: true})
+					_, callErr := s.hub.Call(callCtx, id, agentproto.TypeAddonControl,
+						agentproto.AddonControlRequest{AddonID: a.ID, Slug: a.Slug, Action: "delete", PurgeData: true, DataDir: a.DataDir})
 					cancel()
+					if callErr != nil && !strings.Contains(callErr.Error(), "not installed") {
+						apiErr(w, http.StatusBadGateway, fmt.Errorf("could not remove %s from %s: %w", a.Name, id, callErr))
+						return
+					}
 				}
 				if err := s.st.DeleteAddonPlacement(a.ID, id); err != nil {
 					apiErr(w, 500, fmt.Errorf("remove standby placement for %s: %w", a.Name, err))

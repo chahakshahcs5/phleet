@@ -115,6 +115,8 @@ type AppStatus struct {
 	Name         string  `json:"name"`
 	Slug         string  `json:"slug"`
 	Kind         string  `json:"kind,omitempty"`
+	Addon        bool    `json:"addon,omitempty"`
+	AddonID      string  `json:"addonId,omitempty"`
 	Role         string  `json:"role,omitempty"`
 	Epoch        int     `json:"epoch,omitempty"`
 	State        string  `json:"state"`
@@ -356,6 +358,9 @@ type AppControlRequest struct {
 	// Release selects a specific kept release for rollback. Empty means the
 	// previous release (the original behaviour).
 	Release string `json:"release,omitempty"`
+	// PurgeData removes workload data and app directories after stopping. It is
+	// used when a project or an orphaned workload is deleted.
+	PurgeData bool `json:"purgeData,omitempty"`
 }
 
 type AppReleasesRequest struct {
@@ -508,6 +513,10 @@ type AddonControlRequest struct {
 	Slug      string `json:"slug"`
 	Action    string `json:"action"`
 	PurgeData bool   `json:"purgeData,omitempty"`
+	// DataDir is the placement's data directory. Delete uses it as a fallback
+	// when the supervisor no longer has the workload in memory (for example
+	// after a failed provisioning or an agent restart).
+	DataDir string `json:"dataDir,omitempty"`
 }
 
 type AddonBackupRequest struct {
