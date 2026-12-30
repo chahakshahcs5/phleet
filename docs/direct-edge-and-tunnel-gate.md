@@ -6,42 +6,32 @@ This removes Cloudflare's HTTP-only proxy limits (100 MB request cap, ~100 s idl
 
 ## 1. Topology
 
-```
-  Domain Registrar (e.g. DigitalPlat)
-    └─ NS delegated to DNS Host (DNS-only / gray cloud — NO proxy)
-         • example.com, *.example.com   ──▶ <VPS_IP>   (phleet)
-         • tunnel.example.net           ──▶ <VPS_IP>   (tunnel-gate gateway)
-         • other-app.com                ──▶ <VPS_IP>   (any unrelated app)
+```mermaid
+flowchart TB
+  DNS["Domain Registrar -> DNS Host (Cloudflare DNS-only A + AAAA)"]
+  C["Clients (IPv4 / IPv6)"]
+  subgraph VPS["Public VPS (OCI 1 GB RAM — Dual-Stack IPv4 + IPv6)"]
+    MUX["tunnel-gate TLS Mux (:443 TCP)\nSNI + ALPN Peek (Postgres 17, Redis TLS, tg-tcp)"]
+    CADDY["Caddy (:80, :8443 w/ PROXY protocol v1)\nDNS-01 wildcard + On-Demand TLS\nStrips CF-Connecting-IP"]
+    TG["tunnel-gate v0.4.0\n• :7501 Control / Web UI / WSS\n• :18080 HTTP Proxy\n• :10000-32767 Dual-Stack Raw Pool"]
+  end
+  subgraph PC["Control-Plane Host (Windows / Linux)"]
+    TC["tunnel-client (boot service / SYSTEM task)\nAuto-reloads tunnel-client.json every 2s"]
+    PD["phleetd (mode: direct via edge.json)\nDynamic POST/DELETE /api/me/ports"]
+  end
+  subgraph Phones["Android Phones (phleet-agent)"]
+    AG["Termux / Debian apps, S3, PostgreSQL, Redis\n(zero open inbound ports)"]
+  end
 
-  ┌────────────────── Public VPS (Caddy + tunnel-gate) ───────────────────┐
-  │  Caddy (:80, :443 TCP/UDP)                                            │
-  │   • Wildcard cert for example.com + *.example.com (DNS-01)            │
-  │   • Dedicated cert for tunnel.example.net (HTTP-01)                   │
-  │   • On-Demand TLS for any other registered domain                     │
-  │   • Strips CF-Connecting-IP                                           │
-  │  tunnel-gate (separate repo: chahakshahcs5/tunnel-gate)               │
-  │   • :7501  (loopback) /api/apps, /tls-ask, WSS /connect               │
-  │   • :18080 (loopback) Host-routed HTTP/WS proxy                       │
-  │   • 0.0.0.0:<port> dynamically bound TCP/UDP listeners                │
-  └──────────────────────────▲────────────────────────────────────────────┘
-                             │ outbound-only WSS + yamux (:443)
-                             │ (zero open home router ports)
-  ┌────────────────── Control-Plane Host (Windows / Linux) ───────────────┐
-  │  tunnel-client (boot service / SYSTEM scheduled task)                 │
-  │   • HTTP/WS: example.com, *.example.com ──▶ 127.0.0.1:8080            │
-  │   • TCP:     15400, 15401, ...          ──▶ 127.0.0.1:<bridgePort>    │
-  │                                                                       │
-  │  phleetd (mode: "direct" via <dataDir>/edge.json)                     │
-  │   • Panel served at https://example.com/                              │
-  │   • Routes projects, services, and S3 by Host header                  │
-  │   • Addon TCP bridges stay on 127.0.0.1 until opted in per addon      │
-  └──────────────────────────▲────────────────────────────────────────────┘
-                             │ outbound-only WSS /agent & /agent/data
-                             │ (zero open ports on phones)
-  ┌────────────────── Android Phones (phleet-agent) ──────────────────────┐
-  │  Dials https://example.com                                            │
-  │  Runs apps, services, S3, PostgreSQL, Redis on 127.0.0.1              │
-  └───────────────────────────────────────────────────────────────────────┘
+  DNS -.-> C
+  C -->|"TCP :443"| MUX
+  MUX -->|"HTTP/h2/other + PROXY v1"| CADDY
+  MUX -->|"Matched tlsRoutes (zero port)"| TC
+  CADDY --> TG
+  C -->|"Legacy TCP/UDP :10000-32767"| TG
+  TG -->|"outbound WSS /connect + yamux"| TC
+  TC --> PD
+  PD -->|"outbound WSS /agent & /agent/data"| AG
 ```
 
 ## 2. Deployment Options Compared
