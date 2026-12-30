@@ -190,7 +190,14 @@ func validRclonePath(p string) bool {
 	if strings.ContainsAny(p, "\r\n\x00") {
 		return false
 	}
-	base := strings.ToLower(filepath.Base(p))
+	// Split on both separators: validation must work for a Windows path even
+	// when the control plane runs on Linux (and vice versa).
+	clean := strings.ReplaceAll(p, "\\", "/")
+	base := clean
+	if i := strings.LastIndexByte(clean, '/'); i >= 0 {
+		base = clean[i+1:]
+	}
+	base = strings.ToLower(base)
 	return base == "rclone" || base == "rclone.exe"
 }
 

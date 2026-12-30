@@ -72,6 +72,10 @@ type Options struct {
 	WorkDir       string
 	Keep          bool
 	KeepFailed    bool
+	// OnResult, if set, is called as each non-skipped engine finishes. Callers
+	// that run multiple workers must synchronize it; the CLI uses workers=1
+	// or writes a single line per callback.
+	OnResult func(Result)
 }
 
 func ParseSet(csv string) map[string]bool {
@@ -314,7 +318,11 @@ func RunCatalog(opts Options) Report {
 		go func(idx int, e *engines.Engine) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			results[idx] = runEngine(e, opts)
+			res := runEngine(e, opts)
+			results[idx] = res
+			if opts.OnResult != nil {
+				opts.OnResult(res)
+			}
 		}(i, eng)
 	}
 	wg.Wait()
@@ -642,6 +650,14 @@ func WriteReport(rep Report, path string) error {
 }
 
 // PrintReport prints a compact human summary.
+func FormatResultLine(r Result) string {
+	line := fmt.Sprintf("%-4s %-28s %-9s %-6s %6dms", strings.ToUpper(r.Status), r.ID, r.Tier, r.Step, r.DurationMS)
+	if r.Reason != "" {
+		line += "  " + firstLine(r.Reason)
+	}
+	return line
+}
+
 func PrintReport(rep Report, out io.Writer) {
 	if out == nil {
 		out = os.Stdout
@@ -652,11 +668,7 @@ func PrintReport(rep Report, out io.Writer) {
 		if r.Status == StatusSkip {
 			continue
 		}
-		line := fmt.Sprintf("  %-4s %-28s %-9s %-6s %6dms", strings.ToUpper(r.Status), r.ID, r.Tier, r.Step, r.DurationMS)
-		if r.Reason != "" {
-			line += "  " + firstLine(r.Reason)
-		}
-		fmt.Fprintln(out, line)
+		fmt.Fprintln(out, "  "+FormatResultLine(r))
 	}
 	if rep.Summary.Skipped > 0 {
 		fmt.Fprintf(out, "  ... %d skipped (use JSON report for reasons)\n", rep.Summary.Skipped)

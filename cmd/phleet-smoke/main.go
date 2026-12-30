@@ -114,6 +114,12 @@ func run() int {
 		WorkDir:       *workdir,
 		Keep:          *keep,
 		KeepFailed:    *keepFailed,
+		OnResult: func(r smoke.Result) {
+			if r.Status == smoke.StatusSkip {
+				return
+			}
+			fmt.Fprintln(os.Stderr, "  "+smoke.FormatResultLine(r))
+		},
 	})
 	smoke.PrintReport(rep, os.Stdout)
 	if err := writeOut(rep, *outPath); err != nil {
