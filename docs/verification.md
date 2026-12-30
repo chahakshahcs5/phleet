@@ -93,6 +93,82 @@ Checks performed:
 The **Verify** card on the Addon/Service overview runs this on demand and lists
 every check with status `ok | warn | fail | skip`.
 
+## 2.1 Catalogue runtime smoke runner (`phleet-smoke`)
+
+`cmd/phleet-smoke` consumes the per-engine test manifest and executes the real
+install / init / config-file / start / health / post-stop lifecycle on a Linux
+host:
+
+```bash
+# all engines in the selected tiers
+scripts/runtime-smoke.sh -tiers static,embedded,binary -timeout 180s \
+  -workdir smoke-work -keep-failed -out runtime-smoke-report.json
+
+# a focused subset
+scripts/runtime-smoke.sh -engines caddy,coredns,sqliteviewer -out smoke.json
+
+# inspect the manifest selection
+scripts/runtime-smoke.sh -list
+```
+
+Behaviour:
+
+- Every engine in the catalogue appears in the JSON report:
+  - `pass` — install + health check succeeded and the process was stopped
+  - `fail` — with `step` (`install`, `init`, `config`, `start`, `process`,
+    `health`, `post-start`) and an output tail; failed work dirs are kept when
+    `-keep-failed` is used
+  - `skip` — with an explicit reason (`tier ... not selected`, `manual setup
+    required`, `requires external dependency: postgres`, `missing binaries`,
+    `server has no container runtime`, `catalog runtime smoke requires Linux`)
+- `static` services are verified by downloading/extracting and checking
+  `www/index.html` exists.
+- `embedded` engines run init + engine health + database-file check.
+- Process engines run `Install` (if present), `Init`, write managed config
+  files, start the rendered command in a process group, poll the engine health
+  command (or TCP port), run `PostStart`, then stop with the engine's signal.
+- Each engine gets an isolated temp `HOME`, `PHLEET_STATE_DIR`, data dir and
+  free port. `-workers` controls concurrency (default 1 because some engines
+  use fixed extra ports such as DNS 5353).
+
+`.github/workflows/runtime-smoke.yml` runs the catalog smoke nightly (and on
+workflow_dispatch) for `static,embedded,binary` tiers and uploads the JSON
+report + failed logs as artifacts.
+
+## 2.2 Device smoke runner
+
+The same binary can drive a real phone through a running control plane:
+
+```bash
+# curated non-root Termux smoke (realme-gt)
+dist/phleet-smoke.exe -mode device -url http://127.0.0.1:8080 \
+  -token-file C:\ProgramData\phleet\admin_token \
+  -server realme-gt -engines caddy,coredns,sqliteviewer,postgres \
+  -timeout 5m -out device-smoke-realme-gt.json
+
+# curated rooted/chroot smoke (redmi-note-7-pro)
+dist/phleet-smoke.exe -mode device -url http://127.0.0.1:8080 \
+  -token-file C:\ProgramData\phleet\admin_token \
+  -server redmi-note-7-pro -engines caddy,markdownit,redis \
+  -timeout 5m -out device-smoke-redmi-note-7-pro.json
+```
+
+For each engine it:
+
+1. resolves the phone by name/id (must be online),
+2. skips manual engines, missing container runtime, and engines requiring an
+   external dependency,
+3. creates a uniquely named temporary service/addon on the phone,
+4. waits for provisioning to reach `running` (or fails with `lastError`),
+5. calls the workload `/verify` endpoint and records all checks,
+6. deletes/purges the temporary resource unless `-keep` is passed (cleanup
+   failures fail the smoke result).
+
+Use this for a **curated representative subset** per device class (non-root
+Termux vs rooted/chroot/container runtime), not the entire catalogue. The
+catalogue-wide runtime pass belongs in Linux CI; real devices catch
+Termux/Android/root-specific behaviour.
+
 ## 3. Exposure verification
 
 `POST /api/{addons|services}/{id}/exposures/{exposureId}/verify` checks one

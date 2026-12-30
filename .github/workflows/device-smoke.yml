@@ -1,0 +1,65 @@
+name: Device Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: Phone name or id (for example realme-gt or redmi-note-7-pro)
+        required: true
+      engines:
+        description: Comma-separated curated engine IDs
+        required: true
+        default: caddy,coredns,sqliteviewer,postgres
+      keep:
+        description: Keep created resources on the phone (debugging only)
+        type: boolean
+        required: false
+        default: false
+      timeout:
+        description: Provisioning timeout (Go duration)
+        required: false
+        default: 5m
+
+permissions:
+  contents: read
+
+jobs:
+  device-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build smoke runner
+        run: go build -trimpath -o /tmp/phleet-smoke ./cmd/phleet-smoke
+
+      - name: Run curated device smoke
+        env:
+          PHLEET_URL: ${{ secrets.PHLEET_URL }}
+          PHLEET_TOKEN: ${{ secrets.PHLEET_ADMIN_TOKEN }}
+          SERVER: ${{ github.event.inputs.server }}
+          ENGINES: ${{ github.event.inputs.engines }}
+          KEEP: ${{ github.event.inputs.keep }}
+          TIMEOUT: ${{ github.event.inputs.timeout }}
+        run: |
+          if [ -z "$PHLEET_URL" ] || [ -z "$PHLEET_TOKEN" ]; then
+            echo "PHLEET_URL / PHLEET_ADMIN_TOKEN repository secrets are required" >&2
+            exit 2
+          fi
+          args=(-mode device -url "$PHLEET_URL" -token "$PHLEET_TOKEN" -server "$SERVER" \
+            -engines "$ENGINES" -timeout "$TIMEOUT" -out device-smoke-report.json)
+          if [ "$KEEP" = "true" ]; then args+=(-keep); fi
+          /tmp/phleet-smoke "${args[@]}"
+
+      - name: Upload device smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-smoke-report
+          path: device-smoke-report.json
+          if-no-files-found: ignore
+          retention-days: 14

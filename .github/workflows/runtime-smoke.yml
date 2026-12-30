@@ -1,0 +1,64 @@
+name: Runtime Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      tiers:
+        description: Comma-separated tiers (static,embedded,binary,package)
+        required: false
+        default: static,embedded,binary
+      engines:
+        description: Optional comma-separated engine IDs
+        required: false
+        default: ""
+      exclude:
+        description: Optional comma-separated engine IDs to exclude
+        required: false
+        default: ""
+      timeout:
+        description: Per-engine timeout (Go duration)
+        required: false
+        default: 180s
+  schedule:
+    # Nightly at 02:00 UTC
+    - cron: '0 2 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  catalog-runtime-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build smoke runner
+        run: go build -trimpath -o /tmp/phleet-smoke ./cmd/phleet-smoke
+
+      - name: Run catalog runtime smoke
+        env:
+          TIERS: ${{ github.event.inputs.tiers || 'static,embedded,binary' }}
+          ENGINES: ${{ github.event.inputs.engines || '' }}
+          EXCLUDE: ${{ github.event.inputs.exclude || '' }}
+          TIMEOUT: ${{ github.event.inputs.timeout || '180s' }}
+        run: |
+          args=(-tiers "$TIERS" -workers 1 -timeout "$TIMEOUT" -out runtime-smoke-report.json -keep-failed -workdir smoke-work)
+          if [ -n "$ENGINES" ]; then args+=(-engines "$ENGINES"); fi
+          if [ -n "$EXCLUDE" ]; then args+=(-exclude "$EXCLUDE"); fi
+          /tmp/phleet-smoke "${args[@]}"
+
+      - name: Upload smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-smoke-report
+          path: |
+            runtime-smoke-report.json
+            smoke-work/**/run.log
+          if-no-files-found: ignore
+          retention-days: 14
