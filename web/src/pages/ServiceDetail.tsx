@@ -229,7 +229,13 @@ export default function ServiceDetail() {
                   <span className="font-mono text-[10px]">{service.dataDir || '—'}</span>
                 </KeyValue>
                 <KeyValue label="Version">{service.version || '—'}</KeyValue>
-                <KeyValue label="Category">{service.category || '—'}</KeyValue>
+                <KeyValue label="Category">
+                  {service.category
+                    ? service.subcategory
+                      ? `${service.category} / ${service.subcategory}`
+                      : service.category
+                    : '—'}
+                </KeyValue>
                 <KeyValue label="Created">{time(service.createdAt)}</KeyValue>
               </div>
             </Card>

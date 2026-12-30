@@ -219,6 +219,7 @@ export interface EngineInfo {
   summary: string
   service: boolean
   category?: string
+  subcategory?: string
   website?: string
   source?: string
   icon?: string
@@ -371,6 +372,7 @@ export interface Addon {
   appId?: string
   version?: string
   category?: string
+  subcategory?: string
   website?: string
   source?: string
   icon?: string

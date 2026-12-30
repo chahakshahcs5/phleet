@@ -31,6 +31,7 @@ func buildService(spec svccatalog.Spec) *Engine {
 		Summary:       spec.Summary,
 		Service:       true,
 		Category:      spec.Category,
+		Subcategory:   spec.Subcategory,
 		Website:       spec.Website,
 		Source:        spec.Source,
 		Icon:          spec.Icon,

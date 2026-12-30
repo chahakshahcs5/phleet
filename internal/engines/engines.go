@@ -58,14 +58,15 @@ type Primary struct {
 // executed by the agent as the Termux user; Run must stay in the foreground so
 // the existing process supervisor owns it.
 type Engine struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Kind          string   `json:"kind"`
-	Summary       string   `json:"summary"`
-	Service       bool     `json:"service"`
-	Category      string   `json:"category,omitempty"`
-	Website       string   `json:"website,omitempty"`
-	Source        string   `json:"source,omitempty"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Kind           string   `json:"kind"`
+	Summary        string   `json:"summary"`
+	Service        bool     `json:"service"`
+	Category       string   `json:"category,omitempty"`
+	Subcategory    string   `json:"subcategory,omitempty"`
+	Website        string   `json:"website,omitempty"`
+	Source         string   `json:"source,omitempty"`
 	Icon           string   `json:"icon,omitempty"`
 	Version        string   `json:"version,omitempty"`
 	Runtime        string   `json:"runtime,omitempty"`
@@ -73,21 +74,21 @@ type Engine struct {
 	ContainerImage string   `json:"containerImage,omitempty"`
 	ContainerPort  int      `json:"containerPort,omitempty"`
 	Ingress        bool     `json:"ingress"`
-	Requires      []string `json:"requires,omitempty"`
-	Package       string   `json:"package"`
-	AptPackage    string   `json:"aptPackage,omitempty"`
-	Binaries      []string `json:"binaries"`
-	MinRAMMB      int      `json:"minRamMb"`
-	Platforms     []string `json:"platforms,omitempty"`
-	Embedded      bool     `json:"embedded"`
-	CustomInstall bool     `json:"customInstall"`
-	Console       bool     `json:"console"`
-	NoBackup      bool     `json:"noBackup"`
-	RestoreStop   bool     `json:"-"`
-	Replication   string   `json:"replication"`
-	DefaultPort   int      `json:"defaultPort"`
-	StopSignal    string   `json:"-"`
-	StopTimeout   int      `json:"-"`
+	Requires       []string `json:"requires,omitempty"`
+	Package        string   `json:"package"`
+	AptPackage     string   `json:"aptPackage,omitempty"`
+	Binaries       []string `json:"binaries"`
+	MinRAMMB       int      `json:"minRamMb"`
+	Platforms      []string `json:"platforms,omitempty"`
+	Embedded       bool     `json:"embedded"`
+	CustomInstall  bool     `json:"customInstall"`
+	Console        bool     `json:"console"`
+	NoBackup       bool     `json:"noBackup"`
+	RestoreStop    bool     `json:"-"`
+	Replication    string   `json:"replication"`
+	DefaultPort    int      `json:"defaultPort"`
+	StopSignal     string   `json:"-"`
+	StopTimeout    int      `json:"-"`
 
 	Init         func(Params) string            `json:"-"`
 	Install      func(Params) string            `json:"-"`

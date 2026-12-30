@@ -201,7 +201,7 @@ func TestServiceCatalogue(t *testing.T) {
 		if !ok {
 			t.Fatalf("service %q missing", id)
 		}
-		if !e.Service || e.Kind != KindService || e.Category == "" || e.Version == "" || !e.Ingress {
+		if !e.Service || e.Kind != KindService || e.Category == "" || e.Subcategory == "" || e.Version == "" || !e.Ingress {
 			t.Fatalf("service %q metadata is incomplete: %+v", id, e)
 		}
 		if e.Install == nil || e.Run == nil {
@@ -554,5 +554,21 @@ func TestSQLiteIsEmbedded(t *testing.T) {
 	}
 	if BackupExt("sqlite") != ".sqlite" || BackupExt("postgres") != ".dump" || BackupExt("redis") != ".rdb" {
 		t.Fatal("unexpected backup extensions")
+	}
+}
+
+func TestAllServicesHaveSubcategory(t *testing.T) {
+	count := 0
+	for _, e := range All() {
+		if !e.Service {
+			continue
+		}
+		count++
+		if e.Category == "" || e.Subcategory == "" {
+			t.Fatalf("service %q missing category (%q) or subcategory (%q)", e.ID, e.Category, e.Subcategory)
+		}
+	}
+	if count == 0 {
+		t.Fatal("expected catalogue services")
 	}
 }

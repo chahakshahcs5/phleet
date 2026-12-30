@@ -124,6 +124,73 @@ function categoryLabel(category?: string) {
   }
 }
 
+function subcategoryLabel(subcategory?: string) {
+  switch (subcategory) {
+    case '3d':
+      return '3D'
+    case 'api-signing':
+      return 'API & signing'
+    case 'app-hubs':
+      return 'app hubs'
+    case 'books-comics':
+      return 'books & comics'
+    case 'calendar-contacts':
+      return 'calendar & contacts'
+    case 'converters-tools':
+      return 'converters & tools'
+    case 'dns':
+      return 'DNS'
+    case 'downloaders-arr':
+      return 'downloaders & *arr'
+    case 'home-life':
+      return 'home & life'
+    case 'ide':
+      return 'IDE'
+    case 'image-pixel':
+      return 'image & pixel art'
+    case 'logs-tracing':
+      return 'logs & tracing'
+    case 'network-speed':
+      return 'network & speed'
+    case 'passwords-2fa':
+      return 'passwords & 2FA'
+    case 'photos-images':
+      return 'photos & images'
+    case 'prometheus':
+      return 'Prometheus'
+    case 'rss':
+      return 'RSS'
+    case 'shaders-gen':
+      return 'shaders & generative'
+    case 'sso-auth':
+      return 'SSO & auth'
+    case 'sync-backup':
+      return 'sync & backup'
+    case 'system-infra':
+      return 'system & infra'
+    case 'tasks-kanban':
+      return 'tasks & kanban'
+    case 'testing-mocking':
+      return 'testing & mocking'
+    case 'tunnels-mesh':
+      return 'tunnels & mesh'
+    case 'uptime-status':
+      return 'uptime & status'
+    case 'url-shorteners':
+      return 'URL shorteners'
+    case 'vector-ai':
+      return 'AI & vector'
+    case 'vector-svg':
+      return 'vector & SVG'
+    case 'video-streaming':
+      return 'video & streaming'
+    case 'view-edit':
+      return 'view & edit'
+    default:
+      return subcategory ? subcategory.replace(/-/g, ' ') : ''
+  }
+}
+
 function serviceURL(raw?: string) {
   if (!raw) return ''
   try {
@@ -146,6 +213,7 @@ export default function Services() {
   const navigate = useNavigate()
   const [tab, setTab] = useState<'installed' | 'catalogue'>('installed')
   const [category, setCategory] = useState('all')
+  const [subcategory, setSubcategory] = useState('all')
   const [query, setQuery] = useState('')
   const [installEngine, setInstallEngine] = useState<string | undefined>()
 
@@ -163,11 +231,27 @@ export default function Services() {
     return ['all', ...Array.from(seen).sort()]
   }, [catalogue])
 
+  const subcategories = useMemo(() => {
+    if (category === 'all') return []
+    const seen = new Set<string>()
+    for (const e of catalogue) {
+      if (e.category === category && e.subcategory) seen.add(e.subcategory)
+    }
+    if (seen.size < 2) return []
+    return ['all', ...Array.from(seen).sort()]
+  }, [catalogue, category])
+
   const filtered = catalogue.filter((e) => {
     if (category !== 'all' && e.category !== category) return false
+    if (subcategory !== 'all' && e.subcategory !== subcategory) return false
     const q = query.trim().toLowerCase()
     if (!q) return true
-    return e.name.toLowerCase().includes(q) || e.summary.toLowerCase().includes(q) || e.id.includes(q)
+    return (
+      e.name.toLowerCase().includes(q) ||
+      e.summary.toLowerCase().includes(q) ||
+      e.id.includes(q) ||
+      (e.subcategory?.toLowerCase().includes(q) ?? false)
+    )
   })
 
   return (
@@ -247,7 +331,10 @@ export default function Services() {
               {categories.map((c) => (
                 <button
                   key={c}
-                  onClick={() => setCategory(c)}
+                  onClick={() => {
+                    setCategory(c)
+                    setSubcategory('all')
+                  }}
                   className={cn(
                     'rounded-md px-2 py-1 text-[10px] transition-colors',
                     category === c ? 'bg-emerald-400/10 text-emerald-300' : 'text-zinc-500 hover:bg-zinc-900 hover:text-zinc-300',
@@ -258,6 +345,25 @@ export default function Services() {
               ))}
             </div>
           </div>
+          {subcategories.length > 0 ? (
+            <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-zinc-800/50 pt-2">
+              <span className="mr-1 text-[10px] tracking-wide text-zinc-600 uppercase">{categoryLabel(category)}:</span>
+              {subcategories.map((sc) => (
+                <button
+                  key={sc}
+                  onClick={() => setSubcategory(sc)}
+                  className={cn(
+                    'rounded-md px-2 py-0.5 text-[10px] transition-colors',
+                    subcategory === sc
+                      ? 'bg-emerald-400/10 text-emerald-300'
+                      : 'text-zinc-500 hover:bg-zinc-900 hover:text-zinc-300',
+                  )}
+                >
+                  {sc === 'all' ? 'All' : subcategoryLabel(sc)}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {engines.isLoading ? (
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {[0, 1, 2].map((i) => (
@@ -360,7 +466,10 @@ function EngineCard({ engine, online, onInstall }: { engine: EngineInfo; online:
           <span className="text-zinc-400">{categoryIcon(engine.category, 15)}</span>
           <div className="min-w-0">
             <div className="truncate text-sm font-medium text-zinc-100">{engine.name}</div>
-            <div className="text-[10px] tracking-wide text-zinc-500 uppercase">{categoryLabel(engine.category)}</div>
+            <div className="text-[10px] tracking-wide text-zinc-500 uppercase">
+              {categoryLabel(engine.category)}
+              {engine.subcategory ? ` / ${subcategoryLabel(engine.subcategory)}` : ''}
+            </div>
           </div>
         </div>
         {engine.version ? <Badge tone="neutral">{engine.version}</Badge> : null}

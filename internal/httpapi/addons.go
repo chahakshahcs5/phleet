@@ -57,19 +57,20 @@ type addonRelayView struct {
 
 type addonView struct {
 	model.Addon
-	EngineName   string               `json:"engineName"`
-	Embedded     bool                 `json:"embedded"`
-	Console      bool                 `json:"console"`
-	NoBackup     bool                 `json:"noBackup"`
-	Category     string               `json:"category,omitempty"`
-	Website      string               `json:"website,omitempty"`
-	Source       string               `json:"source,omitempty"`
-	Icon         string               `json:"icon,omitempty"`
-	Ingress      bool                 `json:"ingress"`
-	Placements   []addonPlacementView `json:"placements"`
-	Bindings     []model.AddonBinding `json:"bindings"`
-	Relays       []addonRelayView     `json:"relays,omitempty"`
-	Env          map[string]string    `json:"env,omitempty"`
+	EngineName     string               `json:"engineName"`
+	Embedded       bool                 `json:"embedded"`
+	Console        bool                 `json:"console"`
+	NoBackup       bool                 `json:"noBackup"`
+	Category       string               `json:"category,omitempty"`
+	Subcategory    string               `json:"subcategory,omitempty"`
+	Website        string               `json:"website,omitempty"`
+	Source         string               `json:"source,omitempty"`
+	Icon           string               `json:"icon,omitempty"`
+	Ingress        bool                 `json:"ingress"`
+	Placements     []addonPlacementView `json:"placements"`
+	Bindings       []model.AddonBinding `json:"bindings"`
+	Relays         []addonRelayView     `json:"relays,omitempty"`
+	Env            map[string]string    `json:"env,omitempty"`
 	URL            string               `json:"url,omitempty"`
 	S3Endpoint     string               `json:"s3Endpoint,omitempty"`
 	PublicEndpoint string               `json:"publicEndpoint,omitempty"`
@@ -86,6 +87,7 @@ func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
 		v.Console = eng.Console
 		v.NoBackup = eng.NoBackup
 		v.Category = eng.Category
+		v.Subcategory = eng.Subcategory
 		v.Website = eng.Website
 		v.Source = eng.Source
 		v.Icon = eng.Icon

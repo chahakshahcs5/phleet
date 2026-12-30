@@ -61,12 +61,13 @@ type Spec struct {
 	Name        string
 	Summary     string
 	Category    string
+	Subcategory string
 	Website     string
 	Source      string
 	Icon        string
 	Version     string
 	// Runtime selects how the service executes: ""/"binary" (default), "static", or "container".
-	Runtime     string
+	Runtime string
 	// COOPCOEP sends Cross-Origin-Opener-Policy/Embedder-Policy headers for WASM SharedArrayBuffer apps.
 	COOPCOEP    bool
 	Binaries    []string
