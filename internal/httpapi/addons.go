@@ -1457,6 +1457,17 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 				if want == 0 {
 					want = s.lookupPinnedPort(newProto, a.Slug, a.Name, a.Engine, a.ID)
 				}
+				if want > 0 && a.PublicBindIP == "" {
+					if inUse, hasOther := s.inUseBindIPsForPort(a.ID, newProto, want); hasOther {
+						ip, berr := s.requestTunnelBindIP(newProto, want, inUse)
+						if berr != nil {
+							apiErr(w, http.StatusBadGateway, berr)
+							return
+						}
+						a.PublicBindIP = ip
+						bindIPChanged = true
+					}
+				}
 				leased, lerr := s.ensureAddonTunnelProtocols(a.ID, newProto, want, a.PublicBindIP)
 				if lerr != nil {
 					apiErr(w, http.StatusBadGateway, lerr)
@@ -1487,6 +1498,17 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 			want = s.lookupPinnedPort(newProto, a.Slug, a.Name, a.Engine, a.ID)
 		}
 		if hasTG && (protoChanged || want != a.PublicPort) {
+			if want > 0 && a.PublicBindIP == "" {
+				if inUse, hasOther := s.inUseBindIPsForPort(a.ID, newProto, want); hasOther {
+					ip, berr := s.requestTunnelBindIP(newProto, want, inUse)
+					if berr != nil {
+						apiErr(w, http.StatusBadGateway, berr)
+						return
+					}
+					a.PublicBindIP = ip
+					bindIPChanged = true
+				}
+			}
 			var (
 				leased int
 				lerr   error

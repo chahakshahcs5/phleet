@@ -207,6 +207,90 @@ func (s *Server) releaseUnusedAddonPort(addonID, proto string, port int) {
 	}
 }
 
+func (s *Server) inUseBindIPsForPort(excludeID, proto string, port int) ([]string, bool) {
+	addons, err := s.st.ListAddons()
+	if err != nil {
+		return nil, false
+	}
+	wantProtos := map[string]bool{}
+	for _, p := range addonProtocols(proto) {
+		wantProtos[p] = true
+	}
+	var used []string
+	seen := map[string]bool{}
+	anyOther := false
+	for _, other := range addons {
+		if other.ID == excludeID || !other.PublicExposed || addonPublicPort(other) != port {
+			continue
+		}
+		overlap := false
+		for _, p := range addonProtocols(addonPublicProto(other)) {
+			if wantProtos[p] {
+				overlap = true
+				break
+			}
+		}
+		if !overlap {
+			continue
+		}
+		anyOther = true
+		ips, _ := parseAddonBindIPs(other.PublicBindIP)
+		for _, ip := range ips {
+			if ip != "" && !seen[ip] {
+				seen[ip] = true
+				used = append(used, ip)
+			}
+		}
+	}
+	return used, anyOther
+}
+
+// requestTunnelBindIP asks tunnel-gate for a free global IPv6 address to bind
+// a shared port automatically (provisioning a new secondary IPv6 if configured).
+func (s *Server) requestTunnelBindIP(proto string, port int, inUse []string) (string, error) {
+	creds, ok := s.loadTunnelGateCreds()
+	if !ok {
+		return "", fmt.Errorf("tunnel-gate credentials not configured")
+	}
+	body, _ := json.Marshal(map[string]any{
+		"protocol":     proto,
+		"port":         port,
+		"inUseBindIps": inUse,
+	})
+	req, err := http.NewRequest(http.MethodPost, creds.BaseURL+"/api/me/bind-ip", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tunnel-App", creds.AppID)
+	req.Header.Set("Authorization", "Bearer "+creds.Secret)
+
+	client := &http.Client{Timeout: 45 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("tunnel-gate bind-ip: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode != http.StatusOK {
+		var er struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &er)
+		if er.Error != "" {
+			return "", fmt.Errorf("tunnel-gate bind-ip: %s", er.Error)
+		}
+		return "", fmt.Errorf("tunnel-gate bind-ip HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		BindIP string `json:"bindIP"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.BindIP == "" {
+		return "", fmt.Errorf("tunnel-gate returned empty bindIP")
+	}
+	return out.BindIP, nil
+}
+
 func (s *Server) lookupPinnedPort(proto string, keys ...string) int {
 	if s == nil || s.cfg == nil || s.cfg.DataDir == "" {
 		return 0
