@@ -278,6 +278,7 @@ func (s *Server) routes() {
 	api.HandleFunc("POST /projects/{id}/ports", s.handleCreatePortForward)
 	api.HandleFunc("PATCH /projects/{id}/ports/{forwardId}", s.handleUpdatePortForward)
 	api.HandleFunc("DELETE /projects/{id}/ports/{forwardId}", s.handleDeletePortForward)
+	api.HandleFunc("POST /projects/{id}/ports/{forwardId}/verify", s.handleVerifyPortForward)
 	api.HandleFunc("POST /projects/{id}/domain/cloudflare", s.handleCreateCustomDomain)
 	api.HandleFunc("POST /projects/{id}/restart", s.handleProjectAction("restart"))
 	api.HandleFunc("POST /projects/{id}/stop", s.handleProjectAction("stop"))

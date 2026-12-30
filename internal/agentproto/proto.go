@@ -297,21 +297,24 @@ type GitAuth struct {
 }
 
 type DeployRequest struct {
-	DeploymentID   string                   `json:"deploymentId"`
-	ProjectID      string                   `json:"projectId"`
-	Slug           string                   `json:"slug"`
-	Name           string                   `json:"name"`
-	Kind           string                   `json:"kind,omitempty"`
-	Ref            string                   `json:"ref,omitempty"`
-	Repo           string                   `json:"repo"`
-	Branch         string                   `json:"branch"`
-	GitAuth        GitAuth                  `json:"gitAuth,omitempty"`
-	BuildCmd       string                   `json:"buildCmd"`
-	MigrateCmd     string                   `json:"migrateCmd,omitempty"`
-	StartCmd       string                   `json:"startCmd"`
-	StaticDir      string                   `json:"staticDir,omitempty"`
-	HealthPath     string                   `json:"healthPath"`
-	Port           int                      `json:"port"`
+	DeploymentID string  `json:"deploymentId"`
+	ProjectID    string  `json:"projectId"`
+	Slug         string  `json:"slug"`
+	Name         string  `json:"name"`
+	Kind         string  `json:"kind,omitempty"`
+	Ref          string  `json:"ref,omitempty"`
+	Repo         string  `json:"repo"`
+	Branch       string  `json:"branch"`
+	GitAuth      GitAuth `json:"gitAuth,omitempty"`
+	BuildCmd     string  `json:"buildCmd"`
+	MigrateCmd   string  `json:"migrateCmd,omitempty"`
+	StartCmd     string  `json:"startCmd"`
+	StaticDir    string  `json:"staticDir,omitempty"`
+	HealthPath   string  `json:"healthPath"`
+	Port         int     `json:"port"`
+	// ExtraPorts are additional loopback ports the app is allowed to expose
+	// through the data tunnel (for example project port-forward targets).
+	ExtraPorts     []int                    `json:"extraPorts,omitempty"`
 	SourcePath     string                   `json:"sourcePath,omitempty"`
 	ArtifactURL    string                   `json:"artifactUrl,omitempty"`
 	ArtifactSHA256 string                   `json:"artifactSha256,omitempty"`

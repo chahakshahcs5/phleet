@@ -178,6 +178,29 @@ func TestEngineCommandsReceiveStateDirButNormalCommandsDoNot(t *testing.T) {
 	}
 }
 
+func TestProjectPortExtraPortsAllowlist(t *testing.T) {
+	a := newCleanupTestAgent(t)
+	p := a.ensureApp("webapp", "Web App", 4100)
+	p.mu.Lock()
+	p.spec.Port = 4100
+	p.mu.Unlock()
+	if a.portAllowed(4101) {
+		t.Fatal("secondary port allowed before sync")
+	}
+	if err := a.handleAddonPorts(agentproto.AddonPortsRequest{Slug: "webapp", ExtraPorts: []int{4101, 4102}}); err != nil {
+		t.Fatalf("sync ports: %v", err)
+	}
+	if !a.portAllowed(4101) || !a.portAllowed(4102) {
+		t.Fatal("secondary project ports not allowed after sync")
+	}
+	if err := a.handleAddonPorts(agentproto.AddonPortsRequest{Slug: "webapp", ExtraPorts: []int{4101}}); err != nil {
+		t.Fatalf("resync ports: %v", err)
+	}
+	if a.portAllowed(4102) {
+		t.Fatal("removed secondary port still allowed")
+	}
+}
+
 func TestCancelProvisionWaitsForRun(t *testing.T) {
 	a := newCleanupTestAgent(t)
 	ctx, cancel := context.WithCancel(context.Background())

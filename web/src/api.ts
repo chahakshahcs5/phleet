@@ -29,6 +29,7 @@ import type {
   NotifyConfig,
   Proc,
   ProjectView,
+  PortForward,
   ProvisionResult,
   ProjectSecret,
   RequestLogItem,
@@ -276,6 +277,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ref }),
     }),
+  projectPortForwards: (id: string) => request<{ forwards: PortForward[] }>(`/api/projects/${id}/ports`),
+  createProjectPortForward: (
+    id: string,
+    body: { name?: string; protocol: 'tcp' | 'udp'; publicPort?: number; targetPort?: number; ipAllowlist?: string },
+  ) =>
+    request<{ forward: PortForward }>(`/api/projects/${id}/ports`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateProjectPortForward: (
+    id: string,
+    forwardId: string,
+    body: { name?: string; targetPort?: number; enabled?: boolean; ipAllowlist?: string },
+  ) =>
+    request<{ forward: PortForward }>(`/api/projects/${id}/ports/${forwardId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteProjectPortForward: (id: string, forwardId: string) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/ports/${forwardId}`, { method: 'DELETE' }),
+  verifyProjectPortForward: (id: string, forwardId: string) =>
+    request<{ result: VerifyResult }>(`/api/projects/${id}/ports/${forwardId}/verify`, { method: 'POST' }),
   projectAction: (id: string, action: 'start' | 'stop' | 'restart' | 'rollback') =>
     request<{ ok: boolean; results: { serverId: string; ok: boolean; error?: string }[] }>(
       `/api/projects/${id}/${action}`,

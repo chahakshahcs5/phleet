@@ -1294,6 +1294,9 @@ func (s *Server) promoteAddon(a model.Addon, standby model.AddonPlacement, reaso
 	if s.bridges != nil {
 		_ = s.bridges.start(a)
 	}
+	// Ensure the newly promoted phone (and any remaining copies) has the
+	// current exposure/extra-port allowlist.
+	s.syncAddonExtraPorts(a)
 	_ = s.st.AddEvent(reason, "addon.promote", a.ID, standby.ServerID)
 	_ = s.st.AddAddonLog(a.ID, fmt.Sprintf("promoted %s to primary (%s)", standby.ServerID, reason))
 	return a, nil
@@ -1681,6 +1684,9 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		}
 		s.syncTunnelClient()
 		_ = s.st.AddEvent("ui", "addon.exposure", a.ID, fmt.Sprintf("public=%t proto=%s port=%d target=%d allowlist=%s", a.PublicExposed, addonPublicProto(a), addonPublicPort(a), addonTargetPort(a), a.PublicIPAllowlist))
+	}
+	if targetPortChanged || bindIPChanged {
+		s.syncAddonExtraPorts(a)
 	}
 	if s.hub.Online(a.PinnedServer) {
 		_ = s.hub.Send(a.PinnedServer, agentproto.TypeAddonLease, agentproto.AddonLeaseRequest{

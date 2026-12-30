@@ -359,6 +359,11 @@ func (s *Server) addonExtraPortTargets(a model.Addon) []int {
 			out = append(out, p)
 		}
 	}
+	// A primary exposure may point at a different loopback port via
+	// publicTargetPort; that port also needs to be on the agent allowlist.
+	if a.PublicTargetPort > 0 {
+		add(a.PublicTargetPort)
+	}
 	if eng, ok := engines.Get(a.Engine); ok {
 		for _, ep := range eng.ExtraPorts {
 			add(ep.Port)
@@ -376,20 +381,35 @@ func (s *Server) addonExtraPortTargets(a model.Addon) []int {
 }
 
 func (s *Server) syncAddonExtraPorts(a model.Addon) {
-	pl, ok := s.primaryAddonPlacement(a)
-	if !ok || !s.hub.Online(pl.ServerID) {
+	for _, pl := range s.addonPlacements(a.ID) {
+		if s.hub.Online(pl.ServerID) {
+			s.syncAddonExtraPortsTo(a, pl.ServerID)
+		}
+	}
+}
+
+func (s *Server) addonPlacements(addonID string) []model.AddonPlacement {
+	placements, err := s.st.ListAddonPlacements(addonID)
+	if err != nil {
+		return nil
+	}
+	return placements
+}
+
+func (s *Server) syncAddonExtraPortsTo(a model.Addon, serverID string) {
+	if !s.hub.Online(serverID) {
 		return
 	}
+	extra := s.addonExtraPortTargets(a)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	extra := s.addonExtraPortTargets(a)
-	_, err := s.hub.Call(ctx, pl.ServerID, agentproto.TypeAddonPorts, agentproto.AddonPortsRequest{
+	_, err := s.hub.Call(ctx, serverID, agentproto.TypeAddonPorts, agentproto.AddonPortsRequest{
 		AddonID:    a.ID,
 		Slug:       a.Slug,
 		ExtraPorts: extra,
 	})
 	if err != nil {
-		s.log.Warn("sync addon extra ports", "addon", a.Slug, "err", err)
+		s.log.Warn("sync addon extra ports", "addon", a.Slug, "server", serverID, "err", err)
 	}
 }
 

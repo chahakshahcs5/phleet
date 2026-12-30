@@ -748,7 +748,9 @@ func (s *Server) buildDeployRequest(p model.Project, pl model.Placement, ref, de
 	req := agentproto.DeployRequest{
 		DeploymentID: deploymentID, ProjectID: p.ID, Slug: p.Slug, Name: p.Name,
 		Kind: p.Kind, Ref: ref, Repo: repo, Branch: p.Branch, BuildCmd: p.BuildCmd, MigrateCmd: migrateCmd, StartCmd: p.StartCmd,
-		StaticDir: p.StaticDir, HealthPath: p.HealthPath, Port: pl.Port, SourcePath: sourcePath,
+		StaticDir: p.StaticDir, HealthPath: p.HealthPath, Port: pl.Port,
+		ExtraPorts:  s.projectExtraPortTargets(p.ID),
+		SourcePath:  sourcePath,
 		ArtifactURL: artifactURL, ArtifactSHA256: artifactSHA256,
 		GitAuth: gitAuth, Env: env, Secrets: secretFiles, Files: configFiles, KeepReleases: 5, RestartPolicy: "always",
 	}
@@ -1868,6 +1870,17 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusBadGateway, fmt.Errorf("could not remove app files on the phone: %s", strings.Join(cleanupErrs, "; ")))
 		return
 	}
+	// Remove project port-forward listeners and leases before their rows go.
+	for _, target := range targets {
+		if forwards, err := s.st.ListPortForwards(target.ID); err == nil {
+			for _, pf := range forwards {
+				if s.portForwards != nil {
+					s.portForwards.stop(pf.ID)
+				}
+				s.releaseTunnelPort(pf.Protocol, pf.PublicPort)
+			}
+		}
+	}
 	// The apps are stopped; now remove the databases that belong to the stack.
 	for _, a := range deleteAddons {
 		if err := s.deleteAddon(r.Context(), a, true); err != nil {
@@ -1886,6 +1899,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = os.Remove(s.sourceBundlePath(p.ID))
 	_ = s.st.AddEvent("ui", "project.delete", p.ID, p.Name)
+	s.syncTunnelClient()
 	for serverID := range taskServers {
 		go s.syncTasksForServer(serverID)
 	}

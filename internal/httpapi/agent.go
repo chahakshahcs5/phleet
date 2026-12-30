@@ -133,6 +133,7 @@ func (s *Server) onHello(hb agentproto.Hello) error {
 	s.triggerReconcile()
 	go s.syncRelaysForServer(hb.ID)
 	go s.syncAddonLeases(hb.ID)
+	go s.syncExtraPortsForServer(hb.ID)
 	go s.syncTasksForServer(hb.ID)
 	return nil
 }

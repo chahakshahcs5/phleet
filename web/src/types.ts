@@ -200,6 +200,18 @@ export interface Project {
   createdAt: number
 }
 
+export interface PortForward {
+  id: string
+  projectId: string
+  name: string
+  protocol: 'tcp' | 'udp' | string
+  publicPort: number
+  targetPort: number
+  enabled: boolean
+  ipAllowlist?: string
+  createdAt: number
+}
+
 export interface ProjectView extends Project {
   env?: Record<string, string>
   placements: PlacementView[]

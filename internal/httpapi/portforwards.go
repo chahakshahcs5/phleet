@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/hashicorp/yamux"
 
+	"phleet/internal/agentproto"
 	"phleet/internal/model"
 	"phleet/internal/tunnel"
 )
@@ -314,10 +317,17 @@ func (m *portForwardManager) serveUDP(l *forwardListener) {
 	}
 }
 
-func (s *Server) resolvePortForwardTarget(pf model.PortForward) (*yamux.Session, int, bool) {
+func (m *portForwardManager) active(forwardID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.listeners[forwardID]
+	return ok
+}
+
+func (s *Server) selectPortForwardPlacement(pf model.PortForward) (model.Placement, bool) {
 	placements, err := s.st.ListProjectPlacements(pf.ProjectID)
 	if err != nil || len(placements) == 0 {
-		return nil, 0, false
+		return model.Placement{}, false
 	}
 	target := model.Placement{}
 	for _, pl := range placements {
@@ -336,19 +346,109 @@ func (s *Server) resolvePortForwardTarget(pf model.PortForward) (*yamux.Session,
 		}
 	}
 	if target.ServerID == "" {
+		return model.Placement{}, false
+	}
+	return target, true
+}
+
+func portForwardTargetPort(pf model.PortForward, pl model.Placement) int {
+	if pf.TargetPort > 0 {
+		return pf.TargetPort
+	}
+	return pl.Port
+}
+
+func (s *Server) resolvePortForwardTarget(pf model.PortForward) (*yamux.Session, int, bool) {
+	target, ok := s.selectPortForwardPlacement(pf)
+	if !ok {
 		return nil, 0, false
 	}
 	sess, ok := s.hub.Tunnel(target.ServerID)
 	if !ok {
 		return nil, 0, false
 	}
-	// Only allow forwarding to the project's managed placement port to match
-	// the agent's portAllowed boundary.
-	port := target.Port
-	if pf.TargetPort > 0 && pf.TargetPort == target.Port {
-		port = pf.TargetPort
+	return sess, portForwardTargetPort(pf, target), true
+}
+
+// projectExtraPortTargets returns the loopback ports a project's app must be
+// allowed to expose through the data tunnel: the fixed target ports of its
+// enabled port forwards. TargetPort 0 means "use the placement's managed port",
+// which the agent already allows.
+func (s *Server) projectExtraPortTargets(projectID string) []int {
+	forwards, err := s.st.ListPortForwards(projectID)
+	if err != nil {
+		return []int{}
 	}
-	return sess, port, true
+	seen := map[int]bool{}
+	out := []int{}
+	for _, pf := range forwards {
+		if pf.Enabled && pf.TargetPort > 0 && !seen[pf.TargetPort] {
+			seen[pf.TargetPort] = true
+			out = append(out, pf.TargetPort)
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
+func (s *Server) syncProjectExtraPorts(p model.Project) {
+	placements, err := s.st.ListProjectPlacements(p.ID)
+	if err != nil {
+		return
+	}
+	for _, pl := range placements {
+		if s.hub.Online(pl.ServerID) {
+			s.syncProjectExtraPortsTo(p, pl.ServerID)
+		}
+	}
+}
+
+func (s *Server) syncProjectExtraPortsTo(p model.Project, serverID string) {
+	if !s.hub.Online(serverID) {
+		return
+	}
+	extra := s.projectExtraPortTargets(p.ID)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := s.hub.Call(ctx, serverID, agentproto.TypeAddonPorts, agentproto.AddonPortsRequest{
+		Slug:       p.Slug,
+		ExtraPorts: extra,
+	})
+	// An app that has never been deployed has nothing to update yet; its deploy
+	// request will carry the allowlist.
+	if err != nil && !strings.Contains(err.Error(), "not installed") {
+		s.log.Warn("sync project extra ports", "project", p.Slug, "server", serverID, "err", err)
+	}
+}
+
+// syncExtraPortsForServer replays dynamic port allowlists when an agent
+// reconnects, covering changes made to exposures or port forwards while the
+// phone was offline.
+func (s *Server) syncExtraPortsForServer(serverID string) {
+	if placements, err := s.st.ListAddonPlacementsForServer(serverID); err == nil {
+		seen := map[string]bool{}
+		for _, pl := range placements {
+			if seen[pl.AddonID] {
+				continue
+			}
+			seen[pl.AddonID] = true
+			if a, err := s.st.GetAddon(pl.AddonID); err == nil {
+				s.syncAddonExtraPortsTo(a, serverID)
+			}
+		}
+	}
+	if placements, err := s.st.ListPlacementsForServer(serverID); err == nil {
+		seen := map[string]bool{}
+		for _, pl := range placements {
+			if seen[pl.ProjectID] {
+				continue
+			}
+			seen[pl.ProjectID] = true
+			if p, err := s.st.GetProject(pl.ProjectID); err == nil {
+				s.syncProjectExtraPortsTo(p, serverID)
+			}
+		}
+	}
 }
 
 func (s *Server) servePortForwardConn(forwardID string, conn net.Conn) {
@@ -446,6 +546,10 @@ func (s *Server) handleCreatePortForward(w http.ResponseWriter, r *http.Request)
 		apiErr(w, 400, errors.New("protocol must be tcp or udp"))
 		return
 	}
+	if body.TargetPort != 0 && (body.TargetPort < 1 || body.TargetPort > 65535) {
+		apiErr(w, 400, errors.New("target port must be between 1 and 65535 (or 0 for the app's managed port)"))
+		return
+	}
 	allow := strings.TrimSpace(body.IPAllowlist)
 	if err := validateIPAllowlist(allow); err != nil {
 		apiErr(w, 400, err)
@@ -501,6 +605,7 @@ func (s *Server) handleCreatePortForward(w http.ResponseWriter, r *http.Request)
 			s.log.Warn("port forward start failed", "forward", pf.ID, "err", err)
 		}
 	}
+	s.syncProjectExtraPorts(p)
 	s.syncTunnelClient()
 	_ = s.st.AddEvent("ui", "project.port.create", p.ID, fmt.Sprintf("%s:%d", proto, pubPort))
 	writeJSON(w, http.StatusCreated, map[string]any{"forward": pf})
@@ -531,6 +636,10 @@ func (s *Server) handleUpdatePortForward(w http.ResponseWriter, r *http.Request)
 		pf.Name = strings.TrimSpace(*body.Name)
 	}
 	if body.TargetPort != nil {
+		if *body.TargetPort != 0 && (*body.TargetPort < 1 || *body.TargetPort > 65535) {
+			apiErr(w, 400, errors.New("target port must be between 1 and 65535 (or 0 for the app's managed port)"))
+			return
+		}
 		pf.TargetPort = *body.TargetPort
 	}
 	if body.Enabled != nil {
@@ -555,6 +664,7 @@ func (s *Server) handleUpdatePortForward(w http.ResponseWriter, r *http.Request)
 			s.portForwards.stop(pf.ID)
 		}
 	}
+	s.syncProjectExtraPorts(p)
 	s.syncTunnelClient()
 	_ = s.st.AddEvent("ui", "project.port.update", p.ID, fmt.Sprintf("%s:%d enabled=%t", pf.Protocol, pf.PublicPort, pf.Enabled))
 	writeJSON(w, 200, map[string]any{"forward": pf})
@@ -579,6 +689,7 @@ func (s *Server) handleDeletePortForward(w http.ResponseWriter, r *http.Request)
 		apiErr(w, 500, err)
 		return
 	}
+	s.syncProjectExtraPorts(p)
 	s.syncTunnelClient()
 	_ = s.st.AddEvent("ui", "project.port.delete", p.ID, fmt.Sprintf("%s:%d", pf.Protocol, pf.PublicPort))
 	writeJSON(w, 200, map[string]any{"ok": true})

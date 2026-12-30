@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -242,6 +243,9 @@ func (s *Server) workloadVerifyPorts(a model.Addon, eng *engines.Engine) []agent
 		}
 		add(ep.Port, proto, ep.Label)
 	}
+	if a.PublicTargetPort > 0 {
+		add(a.PublicTargetPort, addonPublicProto(a), "public target")
+	}
 	if exposures, err := s.st.ListAddonExposures(a.ID); err == nil {
 		for _, e := range exposures {
 			if !e.Enabled {
@@ -269,10 +273,14 @@ func normalizeVerifyProto(proto string) string {
 }
 
 func (s *Server) callWorkloadVerify(a model.Addon, pl model.AddonPlacement, ports []agentproto.VerifyPort) (agentproto.WorkloadVerifyResponse, error) {
+	return s.callWorkloadVerifyOn(a.ID, a.Slug, pl.ServerID, ports)
+}
+
+func (s *Server) callWorkloadVerifyOn(addonID, slug, serverID string, ports []agentproto.VerifyPort) (agentproto.WorkloadVerifyResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	env, err := s.hub.Call(ctx, pl.ServerID, agentproto.TypeWorkloadVerify, agentproto.WorkloadVerifyRequest{
-		AddonID: a.ID, Slug: a.Slug, CheckPorts: ports,
+	env, err := s.hub.Call(ctx, serverID, agentproto.TypeWorkloadVerify, agentproto.WorkloadVerifyRequest{
+		AddonID: addonID, Slug: slug, CheckPorts: ports,
 	})
 	if err != nil {
 		return agentproto.WorkloadVerifyResponse{}, err
@@ -284,6 +292,102 @@ func (s *Server) callWorkloadVerify(a model.Addon, pl model.AddonPlacement, port
 		}
 	}
 	return res, nil
+}
+
+// ---- project port-forward verification ----
+
+func (s *Server) handleVerifyPortForward(w http.ResponseWriter, r *http.Request) {
+	p, err := s.st.GetProject(r.PathValue("id"))
+	if err != nil {
+		apiErr(w, 404, err)
+		return
+	}
+	pf, err := s.st.GetPortForward(r.PathValue("forwardId"))
+	if err != nil || pf.ProjectID != p.ID {
+		apiErr(w, 404, errors.New("port forward not found"))
+		return
+	}
+	writeJSON(w, 200, map[string]any{"result": s.verifyPortForward(p, pf)})
+}
+
+func (s *Server) verifyPortForward(p model.Project, pf model.PortForward) VerifyResult {
+	target := portForwardTargetPort(pf, model.Placement{Port: 0})
+	res := newVerifyResult(fmt.Sprintf("%s :%d -> :%d", pf.Protocol, pf.PublicPort, target))
+	if !pf.Enabled {
+		res.add("enabled", verifySkip, "port forward is disabled", time.Now())
+		return res
+	}
+	res.add("enabled", verifyOK, "port forward is enabled", time.Now())
+
+	started := time.Now()
+	if s.portForwards != nil && s.portForwards.active(pf.ID) {
+		res.add("listener", verifyOK, fmt.Sprintf("control-plane listener :%d active", pf.PublicPort), started)
+	} else {
+		res.add("listener", verifyFail, fmt.Sprintf("control-plane listener :%d is not active", pf.PublicPort), started)
+	}
+	status, detail := s.checkPortForwardRoute(pf)
+	res.add("tunnel-client route", status, detail, time.Now())
+
+	pl, ok := s.selectPortForwardPlacement(pf)
+	if !ok {
+		res.add("placement", verifyFail, "no online project placement to forward to", time.Now())
+		return res
+	}
+	target = portForwardTargetPort(pf, pl)
+	res.add("placement", verifyOK, fmt.Sprintf("phone %s -> :%d", pl.ServerID, target), time.Now())
+
+	started = time.Now()
+	vres, err := s.callWorkloadVerifyOn("", p.Slug, pl.ServerID, []agentproto.VerifyPort{{Port: target, Proto: pf.Protocol, Label: "port forward target"}})
+	if err != nil {
+		res.add("phone port", verifyFail, "agent verification failed: "+err.Error(), started)
+		return res
+	}
+	if !vres.Installed {
+		detail := vres.Error
+		if detail == "" {
+			detail = "project workload is not installed on the phone"
+		}
+		res.add("phone port", verifyFail, detail, started)
+		return res
+	}
+	if len(vres.Ports) == 0 {
+		res.add("phone port", verifyFail, "agent returned no port status", started)
+		return res
+	}
+	ps := vres.Ports[0]
+	res.add("phone port", boolStatus(ps.Listening), fmt.Sprintf(":%d (%s) %s", ps.Port, pf.Protocol, ps.Detail), started)
+	return res
+}
+
+func (s *Server) checkPortForwardRoute(pf model.PortForward) (string, string) {
+	raw, err := os.ReadFile(filepath.Join(s.cfg.DataDir, tunnelClientFile))
+	if err != nil {
+		if os.IsNotExist(err) {
+			if _, hasTG := s.loadTunnelGateCreds(); hasTG {
+				return verifyFail, tunnelClientFile + " is missing while tunnel-gate is configured"
+			}
+			return verifySkip, tunnelClientFile + " not present (LAN/Cloudflare mode)"
+		}
+		return verifyFail, "read tunnel-client.json: " + err.Error()
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return verifyFail, "parse tunnel-client.json: " + err.Error()
+	}
+	want := fmt.Sprintf("127.0.0.1:%d", pf.PublicPort)
+	var routes []tunnelPortRoute
+	switch pf.Protocol {
+	case "udp":
+		routes = decodePortRoutes(doc["udp"])
+	default:
+		routes = decodePortRoutes(doc["tcp"])
+	}
+	for _, rt := range routes {
+		if rt.PublicPort == pf.PublicPort && rt.Target == want {
+			return verifyOK, fmt.Sprintf("%s :%d -> %s", pf.Protocol, pf.PublicPort, want)
+		}
+	}
+	return verifyFail, fmt.Sprintf("missing %s route for public :%d -> %s", pf.Protocol, pf.PublicPort, want)
 }
 
 // ---- exposure verification ----

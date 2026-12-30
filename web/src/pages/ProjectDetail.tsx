@@ -29,6 +29,7 @@ import { api } from '../api'
 import type { Deployment, ProjectView } from '../types'
 import { ConfigPanel } from '../components/ConfigPanel'
 import { ConfirmDialog, Dialog } from '../components/Dialog'
+import { PortForwardsCard } from '../components/PortForwardsCard'
 import { Badge, Button, Card, DeployBadge, EmptyState, KeyValue, PageLoader, Sparkline, Spinner, cn } from '../components/ui'
 import WebhookCard from '../components/WebhookCard'
 import { ago, bytes, time } from '../lib/format'
@@ -1111,6 +1112,8 @@ function Overview({ project, onDeploy, canDeploy }: { project: ProjectView; onDe
           <span className="font-mono">PHLEET_DATA_DIR</span> survives deploys; the release directory does not.
         </p>
       </Card>
+
+      <PortForwardsCard project={project} />
 
       <DataCard project={project} />
     </div>
