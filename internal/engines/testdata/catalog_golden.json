@@ -2492,7 +2492,9 @@
     "ingress": true,
     "test": {
       "tier": "static",
-      "probe": "http"
+      "probe": "http",
+      "manual": true,
+      "notes": "Upstream release only ships the embedding library (o3dv.zip); the website build artifacts are not published as an archive."
     }
   },
   {
@@ -2861,7 +2863,9 @@
     "ingress": true,
     "test": {
       "tier": "binary",
-      "probe": "http"
+      "probe": "http",
+      "manual": true,
+      "notes": "Requires an external Matrix homeserver account for login."
     },
     "command": "sed -i 's|^  port: [0-9]*|  port: 4100|' '/data/pushbits/config.yml' 2>/dev/null || true; exec pushbits -config '/data/pushbits/config.yml'"
   },

@@ -24,7 +24,7 @@ func init() {
 			HealthPath:  "/livez",
 			EnvKey:      "GOTOSOCIAL_URL",
 			Artifact: Artifact{
-				Mode:    InstallTarGz,
+				Mode:    InstallTree,
 				Name:    "gotosocial",
 				Arm64:   "https://codeberg.org/superseriousbusiness/gotosocial/releases/download/v0.22.6/gotosocial_0.22.6_linux_arm64.tar.gz",
 				Amd64:   "https://codeberg.org/superseriousbusiness/gotosocial/releases/download/v0.22.6/gotosocial_0.22.6_linux_amd64.tar.gz",
@@ -253,6 +253,7 @@ func gotosocialInit(p Params) string {
 	cfg := p.DataDir + "/config.yaml"
 	return fmt.Sprintf(`mkdir -p %[1]s
 if [ ! -f %[2]s ]; then
+  STATE="${PHLEET_STATE_DIR:-$HOME/.phleet}"
   cat > %[2]s <<EOF
 host: "127.0.0.1:%[3]d"
 protocol: "http"
@@ -262,6 +263,8 @@ db-type: "sqlite"
 db-address: %[4]q
 storage-backend: "local"
 storage-local-base-path: %[1]q
+web-template-dir: "$STATE/services/gotosocial/web/template"
+web-asset-base-dir: "$STATE/services/gotosocial/web/assets"
 EOF
 fi
 `, shq(p.DataDir+"/storage"), shq(cfg), port(p), p.DataDir+"/sqlite.db")
