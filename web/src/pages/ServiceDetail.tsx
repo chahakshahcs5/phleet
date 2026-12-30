@@ -21,6 +21,7 @@ import { ConfigPanel } from '../components/ConfigPanel'
 import { ConfirmDialog, PromptDialog } from '../components/Dialog'
 import { ExposureManagerCard } from '../components/ExposureManagerCard'
 import { PortExposureCard } from '../components/PortExposureCard'
+import { VerifyCard } from '../components/VerifyCard'
 import { Badge, Button, Card, DeployBadge, KeyValue, PageLoader, Spinner, cn } from '../components/ui'
 import { ago, bytes, time } from '../lib/format'
 import type { Backup } from '../types'
@@ -327,6 +328,7 @@ export default function ServiceDetail() {
             {!service.embedded ? (
               <ExposureManagerCard scope="service" item={service} invalidateKeys={[['service', id], ['services']]} />
             ) : null}
+            <VerifyCard scope="service" id={id} className="lg:col-span-2" />
           </div>
         ) : null}
 

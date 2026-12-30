@@ -48,6 +48,7 @@ func buildService(spec svccatalog.Spec) *Engine {
 		ExtraPorts:    extraPorts,
 		ConfigFields:  spec.ConfigFields,
 		ConfigFiles:   spec.ConfigFiles,
+		HealthPath:    spec.HealthPath,
 		Ingress:       !spec.NoIngress,
 		Requires:      spec.Requires,
 		Binaries:      spec.Binaries,

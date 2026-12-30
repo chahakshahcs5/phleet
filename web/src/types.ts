@@ -435,6 +435,20 @@ export interface ExposureInput {
   enabled?: boolean
 }
 
+export interface VerifyCheck {
+  name: string
+  status: 'ok' | 'warn' | 'fail' | 'skip' | string
+  detail?: string
+  durationMs?: number
+}
+
+export interface VerifyResult {
+  ok: boolean
+  target?: string
+  checkedAt: number
+  checks: VerifyCheck[]
+}
+
 export interface AddonConnection {
   env: Record<string, string>
   url: string

@@ -16,7 +16,7 @@ import (
 )
 
 // Version is injected at release build time via -ldflags "-X phleet/internal/config.Version=...".
-var Version = "0.18.8"
+var Version = "0.18.9"
 
 const (
 	AdminFile = "admin_token"

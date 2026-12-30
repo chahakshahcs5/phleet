@@ -43,6 +43,7 @@ const (
 	TypeAddonConfigure = "addon.configure"
 	TypeAddonPorts     = "addon.ports"
 	TypeAddonControl   = "addon.control"
+	TypeWorkloadVerify = "workload.verify"
 	TypeAddonBackup    = "addon.backup"
 	TypeAddonRestore   = "addon.restore"
 	TypeAddonVerify    = "addon.verify"
@@ -422,6 +423,45 @@ type AddonPortsRequest struct {
 	AddonID    string `json:"addonId"`
 	Slug       string `json:"slug"`
 	ExtraPorts []int  `json:"extraPorts"`
+}
+
+// VerifyPort describes one loopback listener the control plane wants checked.
+type VerifyPort struct {
+	Port  int    `json:"port"`
+	Proto string `json:"proto,omitempty"` // tcp | udp | both
+	Label string `json:"label,omitempty"`
+}
+
+type VerifyPortStatus struct {
+	Port      int    `json:"port"`
+	Proto     string `json:"proto,omitempty"`
+	Label     string `json:"label,omitempty"`
+	TCP       *bool  `json:"tcp,omitempty"`
+	UDP       *bool  `json:"udp,omitempty"`
+	Listening bool   `json:"listening"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// WorkloadVerifyRequest asks an agent to inspect one installed workload live:
+// process state, loopback listeners and its engine health command.
+type WorkloadVerifyRequest struct {
+	AddonID    string       `json:"addonId,omitempty"`
+	Slug       string       `json:"slug"`
+	CheckPorts []VerifyPort `json:"checkPorts,omitempty"`
+}
+
+type WorkloadVerifyResponse struct {
+	Installed      bool               `json:"installed"`
+	Status         string             `json:"status"`
+	PID            int                `json:"pid"`
+	ProcessRunning bool               `json:"processRunning"`
+	DataDir        string             `json:"dataDir,omitempty"`
+	DataDirExists  bool               `json:"dataDirExists"`
+	Ports          []VerifyPortStatus `json:"ports,omitempty"`
+	HealthChecked  bool               `json:"healthChecked"`
+	HealthOK       bool               `json:"healthOk"`
+	HealthOutput   string             `json:"healthOutput,omitempty"`
+	Error          string             `json:"error,omitempty"`
 }
 
 // AddonRelaySpec asks an agent to expose a loopback facade for an addon. Apps

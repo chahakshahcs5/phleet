@@ -42,6 +42,7 @@ import type {
   TunnelStatus,
   UptimeStatus,
   User,
+  VerifyResult,
   WebhookInfo,
   WorkloadConfig,
   WorkloadConfigView,
@@ -400,6 +401,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ config }),
     }),
+  verifyAddon: (id: string) => request<{ result: VerifyResult }>(`/api/addons/${id}/verify`, { method: 'POST' }),
+  verifyAddonExposure: (id: string, exposureId: string) =>
+    request<{ result: VerifyResult }>(`/api/addons/${id}/exposures/${exposureId}/verify`, { method: 'POST' }),
   addonExposures: (id: string) => request<{ exposures: AddonExposure[] }>(`/api/addons/${id}/exposures`),
   createAddonExposure: (id: string, body: ExposureInput) =>
     request<{ exposure: AddonExposure }>(`/api/addons/${id}/exposures`, {
@@ -477,6 +481,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ config }),
     }),
+  verifyService: (id: string) => request<{ result: VerifyResult }>(`/api/services/${id}/verify`, { method: 'POST' }),
+  verifyServiceExposure: (id: string, exposureId: string) =>
+    request<{ result: VerifyResult }>(`/api/services/${id}/exposures/${exposureId}/verify`, { method: 'POST' }),
   serviceExposures: (id: string) => request<{ exposures: AddonExposure[] }>(`/api/services/${id}/exposures`),
   createServiceExposure: (id: string, body: ExposureInput) =>
     request<{ exposure: AddonExposure }>(`/api/services/${id}/exposures`, {

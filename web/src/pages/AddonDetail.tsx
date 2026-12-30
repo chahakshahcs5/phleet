@@ -35,6 +35,7 @@ import { ConfigPanel } from '../components/ConfigPanel'
 import { ConfirmDialog, Dialog } from '../components/Dialog'
 import { ExposureManagerCard } from '../components/ExposureManagerCard'
 import { PortExposureCard } from '../components/PortExposureCard'
+import { VerifyCard } from '../components/VerifyCard'
 import { Badge, Button, Card, DeployBadge, KeyValue, PageLoader, Spinner, cn } from '../components/ui'
 import { ago, bytes, time } from '../lib/format'
 
@@ -448,6 +449,7 @@ export default function AddonDetail() {
             {!addon.embedded ? (
               <ExposureManagerCard scope="addon" item={addon} invalidateKeys={[['addon', id], ['addons']]} />
             ) : null}
+            <VerifyCard scope="addon" id={id} className="lg:col-span-2" />
 
             <Card className="p-4 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">

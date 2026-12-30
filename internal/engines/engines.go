@@ -98,23 +98,27 @@ type Engine struct {
 	// RunTemplate, when set, renders the start command with the same template
 	// engine used for config files. Engines that keep a Go Run function can
 	// ignore it.
-	RunTemplate   string   `json:"-"`
-	Ingress       bool     `json:"ingress"`
-	Requires      []string `json:"requires,omitempty"`
-	Package       string   `json:"package"`
-	AptPackage    string   `json:"aptPackage,omitempty"`
-	Binaries      []string `json:"binaries"`
-	MinRAMMB      int      `json:"minRamMb"`
-	Platforms     []string `json:"platforms,omitempty"`
-	Embedded      bool     `json:"embedded"`
-	CustomInstall bool     `json:"customInstall"`
-	Console       bool     `json:"console"`
-	NoBackup      bool     `json:"noBackup"`
-	RestoreStop   bool     `json:"-"`
-	Replication   string   `json:"replication"`
-	DefaultPort   int      `json:"defaultPort"`
-	StopSignal    string   `json:"-"`
-	StopTimeout   int      `json:"-"`
+	RunTemplate string `json:"-"`
+	HealthPath  string `json:"healthPath,omitempty"`
+	// Test describes how this catalogue entry is verified. It is populated
+	// lazily by All/Get from inferTestSpec and testOverrides.
+	Test          *TestSpec `json:"test,omitempty"`
+	Ingress       bool      `json:"ingress"`
+	Requires      []string  `json:"requires,omitempty"`
+	Package       string    `json:"package"`
+	AptPackage    string    `json:"aptPackage,omitempty"`
+	Binaries      []string  `json:"binaries"`
+	MinRAMMB      int       `json:"minRamMb"`
+	Platforms     []string  `json:"platforms,omitempty"`
+	Embedded      bool      `json:"embedded"`
+	CustomInstall bool      `json:"customInstall"`
+	Console       bool      `json:"console"`
+	NoBackup      bool      `json:"noBackup"`
+	RestoreStop   bool      `json:"-"`
+	Replication   string    `json:"replication"`
+	DefaultPort   int       `json:"defaultPort"`
+	StopSignal    string    `json:"-"`
+	StopTimeout   int       `json:"-"`
 
 	Init         func(Params) string            `json:"-"`
 	Install      func(Params) string            `json:"-"`
@@ -318,6 +322,7 @@ requirepass "<% .Password %>"
 
 // All returns the catalogue in a stable order.
 func All() []*Engine {
+	ensureTestMetadata()
 	out := make([]*Engine, 0, len(registry))
 	for _, e := range registry {
 		out = append(out, e)
@@ -327,6 +332,7 @@ func All() []*Engine {
 }
 
 func Get(id string) (*Engine, bool) {
+	ensureTestMetadata()
 	e, ok := registry[strings.ToLower(strings.TrimSpace(id))]
 	return e, ok
 }

@@ -663,6 +663,16 @@ func (a *Agent) dispatch(ctx context.Context, env agentproto.Envelope) {
 			err := a.handleAddonPorts(req)
 			a.complete(env, agentproto.Empty{}, err)
 		}()
+	case agentproto.TypeWorkloadVerify:
+		var req agentproto.WorkloadVerifyRequest
+		if err := json.Unmarshal(env.Data, &req); err != nil {
+			a.fail(env, err)
+			return
+		}
+		go func() {
+			res := a.handleWorkloadVerify(req)
+			a.complete(env, res, nil)
+		}()
 	case agentproto.TypeAddonControl:
 		var req agentproto.AddonControlRequest
 		if err := json.Unmarshal(env.Data, &req); err != nil {

@@ -437,6 +437,11 @@ Each service has an Overview page (URL, phone, port, data directory, version, pl
 per placement with `.Port`, `.DataDir`, `.Hostname`, `.Env.<KEY>`, and written into each new release before build and
 start). Save, then Deploy to apply.
 
+**Verification.** Addons and services have a **Verification** card that checks configuration, phone placement, live
+process/health/listeners, bridges, tunnel-client routes, gateway leases/authorization and public TCP/TLS/DNS probes.
+Catalogue-wide audit and golden tests cover every engine's default plan, and each engine exposes a test manifest
+(tier, probe, requirements). See [docs/verification.md](docs/verification.md).
+
 **Configuration from the panel.** Services and addons have a **Configuration** tab for schema-driven options (for
 example a DNS resolver's upstreams, PostgreSQL tuning or Redis persistence), environment variables, managed config
 files such as `Caddyfile`/`Corefile`/`prometheus.yml`/`redis.conf`, and an admin-only start-command override. Changes
