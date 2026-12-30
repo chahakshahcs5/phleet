@@ -1046,6 +1046,9 @@ func (s *Server) deleteAddon(ctx context.Context, a model.Addon, purge bool) err
 	if err := s.st.DeleteAddon(a.ID); err != nil {
 		return err
 	}
+	if a.PublicExposed || a.PublicPort > 0 {
+		s.syncTunnelClient()
+	}
 	_, _ = s.st.ResolveAlert("addon:" + a.ID)
 	_ = s.st.AddEvent("ui", "addon.delete", a.ID, a.Name)
 	return nil
@@ -1481,10 +1484,16 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 				leasedPort = leased
 				leasedProto = newProto
 			}
-		} else if a.PublicPort > 0 {
-			releasePort = a.PublicPort
-			releaseProto = oldProto
-			a.PublicPort = 0
+		} else {
+			if a.PublicPort > 0 {
+				releasePort = a.PublicPort
+				releaseProto = oldProto
+				a.PublicPort = 0
+			}
+			if a.PublicBindIP != "" {
+				a.PublicBindIP = ""
+				bindIPChanged = true
+			}
 		}
 		a.PublicExposed = targetExposed
 		a.PublicProto = newProto
@@ -1498,6 +1507,10 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 			want = s.lookupPinnedPort(newProto, a.Slug, a.Name, a.Engine, a.ID)
 		}
 		if hasTG && (protoChanged || want != a.PublicPort) {
+			if body.PublicBindIP == nil && want != a.PublicPort && a.PublicBindIP != "" {
+				a.PublicBindIP = ""
+				bindIPChanged = true
+			}
 			if want > 0 && a.PublicBindIP == "" {
 				if inUse, hasOther := s.inUseBindIPsForPort(a.ID, newProto, want); hasOther {
 					ip, berr := s.requestTunnelBindIP(newProto, want, inUse)

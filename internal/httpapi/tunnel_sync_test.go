@@ -269,3 +269,135 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 		t.Fatal("expected deleted port 18000 to be released back to tunnel-gate")
 	}
 }
+
+func TestAddonBindIPReleaseAndDeleteSync(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		released = map[string]bool{}
+	)
+	mockTG := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/me/ports":
+			var body struct {
+				Protocol string `json:"protocol"`
+				Port     int    `json:"port"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"protocol": body.Protocol, "port": body.Port})
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/me/ports/"):
+			mu.Lock()
+			released[strings.TrimPrefix(r.URL.Path, "/api/me/ports/")] = true
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/me/bind-ip":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"bindIP":"2603:db8::99"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockTG.Close()
+
+	s := testServer(t)
+	s.portForwards = newPortForwardManager(s)
+	defer s.portForwards.stopAll()
+	wsURL := "ws" + strings.TrimPrefix(mockTG.URL, "http") + "/connect"
+	cfgPath := filepath.Join(s.cfg.DataDir, tunnelClientFile)
+	initial := map[string]any{"server": wsURL, "appId": "app-1", "secret": "sec"}
+	b, _ := json.Marshal(initial)
+	if err := os.WriteFile(cfgPath, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two addons sharing :53 on separate IPv6s.
+	if err := s.st.CreateAddon(model.Addon{
+		ID: "dns-1", Name: "CoreDNS", Slug: "coredns", Engine: "coredns", Kind: "service",
+		Service: true, BridgePort: 15402, PublicPort: 53, PublicProto: "both",
+		PublicBindIP: "2603:db8::1", PublicExposed: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.CreateAddon(model.Addon{
+		ID: "dns-2", Name: "CoreDNS2", Slug: "coredns2", Engine: "coredns", Kind: "service",
+		Service: true, BridgePort: 15403, PublicPort: 53, PublicProto: "both",
+		PublicBindIP: "2603:db8::2", PublicExposed: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.syncTunnelClient()
+
+	readDoc := func() map[string]any {
+		t.Helper()
+		raw, err := os.ReadFile(cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	hasBind := func(doc map[string]any, proto string, port int, bindIP string) bool {
+		arr, _ := doc[proto].([]any)
+		for _, item := range arr {
+			m, _ := item.(map[string]any)
+			p, _ := m["publicPort"].(float64)
+			bi, _ := m["bindIP"].(string)
+			if int(p) == port && bi == bindIP {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 1. Move dns-1 to unshared port 15410 -> clears stale PublicBindIP and drops 2603:db8::1:53.
+	moveReq := httptest.NewRequest(http.MethodPatch, "/api/addons/dns-1", bytes.NewBufferString(`{"publicPort":15410}`))
+	moveReq.Header.Set("Content-Type", "application/json")
+	moveReq.SetPathValue("id", "dns-1")
+	moveRec := httptest.NewRecorder()
+	s.handleUpdateAddon(moveRec, moveReq)
+	if moveRec.Code != http.StatusOK {
+		t.Fatalf("move dns-1 failed: %d %s", moveRec.Code, moveRec.Body.String())
+	}
+	a1, _ := s.st.GetAddon("dns-1")
+	if a1.PublicBindIP != "" || a1.PublicPort != 15410 {
+		t.Fatalf("expected dns-1 bindIP cleared on port move, got %+v", a1)
+	}
+	doc := readDoc()
+	if hasBind(doc, "tcp", 53, "2603:db8::1") || !hasBind(doc, "tcp", 15410, "") || !hasBind(doc, "tcp", 53, "2603:db8::2") {
+		t.Fatalf("unexpected routes after move: %+v", doc["tcp"])
+	}
+
+	// 2. Unexpose dns-2 -> clears PublicBindIP and drops route, releasing port 53.
+	offReq := httptest.NewRequest(http.MethodPatch, "/api/addons/dns-2", bytes.NewBufferString(`{"publicExposed":false}`))
+	offReq.Header.Set("Content-Type", "application/json")
+	offReq.SetPathValue("id", "dns-2")
+	offRec := httptest.NewRecorder()
+	s.handleUpdateAddon(offRec, offReq)
+	if offRec.Code != http.StatusOK {
+		t.Fatalf("unexpose dns-2 failed: %d %s", offRec.Code, offRec.Body.String())
+	}
+	a2, _ := s.st.GetAddon("dns-2")
+	if a2.PublicBindIP != "" || a2.PublicPort != 0 {
+		t.Fatalf("expected dns-2 bindIP and port cleared on unexpose, got %+v", a2)
+	}
+	mu.Lock()
+	rel53 := released["tcp/53"] && released["udp/53"]
+	mu.Unlock()
+	if !rel53 {
+		t.Fatalf("expected port 53 released once last holder unexposed, got %+v", released)
+	}
+
+	// 3. Delete exposed dns-1 -> syncTunnelClient immediately drops 15410 from tunnel-client.json.
+	if err := s.deleteAddon(moveReq.Context(), a1, false); err != nil {
+		t.Fatalf("deleteAddon failed: %v", err)
+	}
+	doc = readDoc()
+	if hasBind(doc, "tcp", 15410, "") {
+		t.Fatalf("expected deleted addon route 15410 removed immediately, got %+v", doc["tcp"])
+	}
+}
