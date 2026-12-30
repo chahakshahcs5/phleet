@@ -347,6 +347,7 @@ export interface Addon {
   pinnedServer: string
   port: number
   bridgePort?: number
+  publicPort?: number
   publicExposed?: boolean
   publicIpAllowlist?: string
   hostname?: string

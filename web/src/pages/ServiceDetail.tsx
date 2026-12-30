@@ -17,6 +17,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { ConfirmDialog, PromptDialog } from '../components/Dialog'
+import { PortExposureCard } from '../components/PortExposureCard'
 import { Badge, Button, Card, DeployBadge, KeyValue, PageLoader, Spinner, cn } from '../components/ui'
 import { ago, bytes, time } from '../lib/format'
 import type { Backup } from '../types'
@@ -317,6 +318,8 @@ export default function ServiceDetail() {
                 </Button>
               </Card>
             </div>
+
+            <PortExposureCard item={service} invalidateKeys={[['service', id], ['services']]} />
           </div>
         ) : null}
 

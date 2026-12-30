@@ -52,7 +52,7 @@ func (s *Server) syncTunnelClient() {
 	if addons, err := s.st.ListAddons(); err == nil {
 		for _, a := range addons {
 			eng, ok := engines.Get(a.Engine)
-			if !ok || eng.Embedded || a.Service || a.Kind == engines.KindObjectStore || a.BridgePort <= 0 {
+			if !ok || eng.Embedded || a.Kind == engines.KindObjectStore || a.BridgePort <= 0 {
 				continue
 			}
 			if a.PublicExposed || s.cfg.BridgeLAN {

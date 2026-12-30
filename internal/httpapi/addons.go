@@ -874,16 +874,35 @@ func (s *Server) createAddon(w http.ResponseWriter, r *http.Request, service boo
 		dataDir = path.Join(s.serverHome(serverID), "phleet", "services", slug)
 	}
 	now := time.Now().Unix()
+	publicExposed := false
+	publicPort := 0
+	if !eng.Embedded && eng.Kind != engines.KindObjectStore && bridgePort > 0 {
+		if _, hasTG := s.loadTunnelGateCreds(); hasTG {
+			pinned := s.lookupPinnedPort("tcp", slug, name, eng.ID)
+			if leased, lerr := s.leaseTunnelPort("tcp", pinned); lerr != nil {
+				s.log.Warn("default public port lease failed; leaving private", "name", name, "engine", eng.ID, "err", lerr)
+			} else {
+				publicPort = leased
+				publicExposed = true
+			}
+		} else {
+			publicExposed = true
+		}
+	}
 	a := model.Addon{
 		ID: uuid.NewString(), Name: name, Slug: slug, Engine: eng.ID, Kind: eng.Kind,
 		OwnerProjectID: project.ID, Owner: owner, PinnedServer: serverID, Port: port,
-		BridgePort: bridgePort, Hostname: hostname, DataDir: dataDir,
+		BridgePort: bridgePort, PublicPort: publicPort, PublicExposed: publicExposed,
+		Hostname: hostname, DataDir: dataDir,
 		SizeLimitMB: body.SizeLimitMB, ReplicationMode: replicationMode(eng),
 		FailoverAfterSec: 120, MaxLagMS: 30000, LeaseSec: 60,
 		Status: "pending", EnvEnc: envEnc, ConfigEnc: configEnc, Service: service, AppID: eng.ID, Version: eng.Version,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.st.CreateAddon(a); err != nil {
+		if publicPort > 0 {
+			s.releaseTunnelPort("tcp", publicPort)
+		}
 		apiErr(w, 500, err)
 		return
 	}
@@ -1381,8 +1400,8 @@ func (s *Server) handleUpdateAddon(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if body.PublicExposed != nil {
-		if *body.PublicExposed && (eng == nil || eng.Embedded || a.Service || a.Kind == engines.KindObjectStore || a.BridgePort <= 0) {
-			apiErr(w, 409, errors.New("public TCP exposure is only available for non-embedded TCP addons"))
+		if *body.PublicExposed && (eng == nil || eng.Embedded || a.Kind == engines.KindObjectStore || a.BridgePort <= 0) {
+			apiErr(w, 409, errors.New("public TCP exposure is only available for non-embedded TCP addons and services"))
 			return
 		}
 		if *body.PublicExposed != a.PublicExposed {

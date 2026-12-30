@@ -98,6 +98,13 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 	if err := s.st.CreateAddon(pub); err != nil {
 		t.Fatal(err)
 	}
+	svc := model.Addon{
+		ID: "svc-dns", Name: "CoreDNS", Slug: "coredns", Engine: "coredns", Kind: "service",
+		Service: true, BridgePort: 15404, PublicPort: 18556, PublicExposed: true,
+	}
+	if err := s.st.CreateAddon(svc); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.st.CreateProject(model.Project{
 		ID: "proj-1", Name: "Game", Slug: "game", Kind: "app", Hostname: "game.example.com",
 	}); err != nil {
@@ -144,6 +151,30 @@ func TestSyncTunnelClientAndDynamicPortLeasing(t *testing.T) {
 	}
 	if tgt, ok := findPortTarget(doc, "tcp", 18555); !ok || tgt != "127.0.0.1:15403" {
 		t.Fatalf("expected publicPort 18555 -> 127.0.0.1:15403, got %q (ok=%v)", tgt, ok)
+	}
+	if tgt, ok := findPortTarget(doc, "tcp", 18556); !ok || tgt != "127.0.0.1:15404" {
+		t.Fatalf("expected service publicPort 18556 -> 127.0.0.1:15404, got %q (ok=%v)", tgt, ok)
+	}
+
+	// Toggle service exposure OFF -> removes route & releases port 18556.
+	svcOff := httptest.NewRequest(http.MethodPatch, "/api/addons/svc-dns",
+		bytes.NewBufferString(`{"publicExposed":false}`))
+	svcOff.Header.Set("Content-Type", "application/json")
+	svcOff.SetPathValue("id", "svc-dns")
+	recSvc := httptest.NewRecorder()
+	s.handleUpdateAddon(recSvc, svcOff)
+	if recSvc.Code != http.StatusOK {
+		t.Fatalf("service exposure off failed: %d %s", recSvc.Code, recSvc.Body.String())
+	}
+	doc = readDoc()
+	if _, ok := findPortTarget(doc, "tcp", 18556); ok {
+		t.Fatalf("unexposed service port 18556 still present: %+v", doc["tcp"])
+	}
+	mu.Lock()
+	svcReleased := released[18556]
+	mu.Unlock()
+	if !svcReleased {
+		t.Fatal("expected unexposed service port 18556 to be released back to tunnel-gate")
 	}
 
 	// Create UDP project forward -> auto-leased from mock tunnel-gate (18000).
