@@ -140,7 +140,7 @@ func init() {
 				Name:    "watchyourlan",
 				Arm64:   "https://github.com/aceberg/WatchYourLAN/releases/download/2.1.4/watchyourlan_2.1.4_linux_arm64.tar.gz",
 				Amd64:   "https://github.com/aceberg/WatchYourLAN/releases/download/2.1.4/watchyourlan_2.1.4_linux_amd64.tar.gz",
-				Pattern: "watchyourlan*",
+				Pattern: "watchyourlan",
 			},
 			Init: func(p Params) string { return fmt.Sprintf("mkdir -p %s\n", shq(p.DataDir)) },
 			Run: func(p Params) string {

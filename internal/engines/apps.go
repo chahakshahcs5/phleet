@@ -162,7 +162,11 @@ cp -a ./* "$TREE"/ 2>/dev/null || true`, t.name)
 BIN="${PHLEET_STATE_DIR:-$HOME/.phleet}/bin"
 TREE="${PHLEET_STATE_DIR:-$HOME/.phleet}/services/%[1]s"
 find_src() {
-  find "$TREE" -type f -name %[5]s ! -name '*.sha256' ! -name '*.asc' ! -name '*.sigstore.json' | awk '{ print length($0) "\t" $0 }' | sort -n | head -n 1 | cut -f2-
+  SRC="$(find "$TREE" -type f -name %[5]s ! -name '*.sha256' ! -name '*.asc' ! -name '*.sigstore.json' -perm -111 | awk '{ print length($0) "\t" $0 }' | sort -n | head -n 1 | cut -f2-)"
+  if [ -z "$SRC" ]; then
+    SRC="$(find "$TREE" -type f -name %[5]s ! -name '*.sha256' ! -name '*.asc' ! -name '*.sigstore.json' | awk '{ print length($0) "\t" $0 }' | sort -n | head -n 1 | cut -f2-)"
+  fi
+  printf '%%s\n' "$SRC"
 }
 write_wrapper() {
   chmod 755 "$1"
