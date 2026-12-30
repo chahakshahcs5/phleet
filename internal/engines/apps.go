@@ -24,6 +24,13 @@ func buildService(spec svccatalog.Spec) *Engine {
 			runtime = "container"
 		}
 	}
+	var extraPorts []ExtraPort
+	if len(spec.ExtraPorts) > 0 {
+		extraPorts = make([]ExtraPort, len(spec.ExtraPorts))
+		for i, ep := range spec.ExtraPorts {
+			extraPorts[i] = ExtraPort{Port: ep.Port, Proto: ep.Proto, Label: ep.Label}
+		}
+	}
 	e := &Engine{
 		ID:            spec.ID,
 		Name:          spec.Name,
@@ -38,7 +45,7 @@ func buildService(spec svccatalog.Spec) *Engine {
 		Version:       spec.Version,
 		Runtime:       runtime,
 		COOPCOEP:      spec.COOPCOEP,
-		ExtraPorts:    spec.ExtraPorts,
+		ExtraPorts:    extraPorts,
 		Ingress:       !spec.NoIngress,
 		Requires:      spec.Requires,
 		Binaries:      spec.Binaries,

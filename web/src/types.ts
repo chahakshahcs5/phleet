@@ -212,6 +212,12 @@ export interface ProjectView extends Project {
   gitAuth?: boolean
 }
 
+export interface ExtraPort {
+  port: number
+  proto?: 'tcp' | 'udp' | 'both' | string
+  label?: string
+}
+
 export interface EngineInfo {
   id: string
   name: string
@@ -379,8 +385,9 @@ export interface Addon {
   website?: string
   source?: string
   icon?: string
-  extraPorts?: number[]
+  extraPorts?: ExtraPort[]
   ingress: boolean
+  tunnelGateActive?: boolean
   installed: boolean
   bridgeActive: boolean
   placements: AddonPlacement[]

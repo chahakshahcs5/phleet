@@ -147,7 +147,7 @@ func (a *Agent) portAllowed(port int) bool {
 		if !ok && p.spec.Addon {
 			if eng, found := engines.Get(p.spec.Slug); found {
 				for _, ep := range eng.ExtraPorts {
-					if ep == port {
+					if ep.Port == port {
 						ok = true
 						break
 					}

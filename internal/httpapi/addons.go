@@ -57,27 +57,28 @@ type addonRelayView struct {
 
 type addonView struct {
 	model.Addon
-	EngineName     string               `json:"engineName"`
-	Embedded       bool                 `json:"embedded"`
-	Console        bool                 `json:"console"`
-	NoBackup       bool                 `json:"noBackup"`
-	Category       string               `json:"category,omitempty"`
-	Subcategory    string               `json:"subcategory,omitempty"`
-	Website        string               `json:"website,omitempty"`
-	Source         string               `json:"source,omitempty"`
-	Icon           string               `json:"icon,omitempty"`
-	ExtraPorts     []int                `json:"extraPorts,omitempty"`
-	Ingress        bool                 `json:"ingress"`
-	Placements     []addonPlacementView `json:"placements"`
-	Bindings       []model.AddonBinding `json:"bindings"`
-	Relays         []addonRelayView     `json:"relays,omitempty"`
-	Env            map[string]string    `json:"env,omitempty"`
-	URL            string               `json:"url,omitempty"`
-	S3Endpoint     string               `json:"s3Endpoint,omitempty"`
-	PublicEndpoint string               `json:"publicEndpoint,omitempty"`
-	Backups        []model.Backup       `json:"backups,omitempty"`
-	Installed      bool                 `json:"installed"`
-	BridgeActive   bool                 `json:"bridgeActive"`
+	EngineName       string               `json:"engineName"`
+	Embedded         bool                 `json:"embedded"`
+	Console          bool                 `json:"console"`
+	NoBackup         bool                 `json:"noBackup"`
+	Category         string               `json:"category,omitempty"`
+	Subcategory      string               `json:"subcategory,omitempty"`
+	Website          string               `json:"website,omitempty"`
+	Source           string               `json:"source,omitempty"`
+	Icon             string               `json:"icon,omitempty"`
+	ExtraPorts       []engines.ExtraPort  `json:"extraPorts,omitempty"`
+	Ingress          bool                 `json:"ingress"`
+	TunnelGateActive bool                 `json:"tunnelGateActive,omitempty"`
+	Placements       []addonPlacementView `json:"placements"`
+	Bindings         []model.AddonBinding `json:"bindings"`
+	Relays           []addonRelayView     `json:"relays,omitempty"`
+	Env              map[string]string    `json:"env,omitempty"`
+	URL              string               `json:"url,omitempty"`
+	S3Endpoint       string               `json:"s3Endpoint,omitempty"`
+	PublicEndpoint   string               `json:"publicEndpoint,omitempty"`
+	Backups          []model.Backup       `json:"backups,omitempty"`
+	Installed        bool                 `json:"installed"`
+	BridgeActive     bool                 `json:"bridgeActive"`
 }
 
 func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
@@ -156,6 +157,7 @@ func (s *Server) buildAddonView(a model.Addon, withSecrets bool) addonView {
 		}
 	}
 	v.BridgeActive = s.bridges != nil && s.bridges.active(a.ID)
+	_, v.TunnelGateActive = s.loadTunnelGateCreds()
 	return v
 }
 

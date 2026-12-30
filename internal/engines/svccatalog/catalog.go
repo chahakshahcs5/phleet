@@ -55,6 +55,14 @@ type ContainerSpec struct {
 	Env func(Params) map[string]string
 }
 
+// ExtraPort describes a secondary loopback listener owned by a service
+// (for example a DNS port separate from its HTTP health port).
+type ExtraPort struct {
+	Port  int    `json:"port"`
+	Proto string `json:"proto,omitempty"` // "tcp", "udp", or "both"
+	Label string `json:"label,omitempty"`
+}
+
 // Spec describes one self-hosted catalogue service.
 type Spec struct {
 	ID          string
@@ -73,9 +81,9 @@ type Spec struct {
 	Binaries    []string
 	MinRAMMB    int
 	DefaultPort int
-	// ExtraPorts lists secondary loopback ports a service listens on (for example
-	// DNS 5353 on CoreDNS/AdGuard Home/Blocky) so port forwarding can target them.
-	ExtraPorts  []int
+	// ExtraPorts lists secondary loopback ports a service listens on so port
+	// forwarding and the UI can reference them dynamically.
+	ExtraPorts  []ExtraPort
 	StopTimeout int
 	NoBackup    bool
 	// NoIngress disables public HTTP ingress and URL generation for DNS, raw

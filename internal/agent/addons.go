@@ -393,6 +393,12 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 	if spec.Role != "standby" {
 		lagCmd = engines.LagCommand(eng.ID, params)
 	}
+	var extraPorts []int
+	for _, ep := range eng.ExtraPorts {
+		if ep.Port > 0 {
+			extraPorts = append(extraPorts, ep.Port)
+		}
+	}
 	appSpec := AppSpec{
 		Name:          spec.Name,
 		Slug:          spec.Slug,
@@ -403,7 +409,7 @@ func (a *Agent) handleProvisionAddon(spec agentproto.AddonSpec, emit func(agentp
 		Epoch:         spec.Epoch,
 		Port:          spec.Port,
 		ContainerPort: eng.ContainerPort,
-		ExtraPorts:    eng.ExtraPorts,
+		ExtraPorts:    extraPorts,
 		StartCmd:      eng.Run(params),
 		HealthCmd:     eng.Health(params),
 		LagCmd:        lagCmd,

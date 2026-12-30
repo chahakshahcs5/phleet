@@ -192,17 +192,14 @@ export function PortExposureCard({
       <p className="mt-1.5 text-[10px] text-zinc-500">
         {exposed ? (
           <>
-            Forwarding <span className="font-mono text-zinc-300">{protoLabel(activeProto)} :{publicPort}</span> → local
-            bridge <span className="font-mono text-zinc-300">127.0.0.1:{item.bridgePort}</span> → phone{' '}
-            <span className="font-mono text-zinc-300">:{activeTarget}</span>. Set an IP/CIDR allowlist or toggle off for
-            services without authentication.
+            Forwarding <span className="font-mono text-zinc-300">{protoLabel(activeProto)} :{publicPort}</span> →{' '}
+            <span className="font-mono text-zinc-300">127.0.0.1:{item.bridgePort}</span> → phone{' '}
+            <span className="font-mono text-zinc-300">:{activeTarget}</span>.
           </>
         ) : (
           <>
-            Off by default. Local bridge stays on{' '}
-            <span className="font-mono text-zinc-300">127.0.0.1:{item.bridgePort}</span> → phone{' '}
-            <span className="font-mono text-zinc-300">:{activeTarget}</span>. Pick protocol/ports below, then toggle on
-            to expose.
+            Loopback only: <span className="font-mono text-zinc-300">127.0.0.1:{item.bridgePort}</span> → phone{' '}
+            <span className="font-mono text-zinc-300">:{activeTarget}</span>.
           </>
         )}
       </p>
@@ -280,27 +277,32 @@ export function PortExposureCard({
 
       {item.extraPorts && item.extraPorts.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500">
-          <span>Service extra ports on phone:</span>
-          {item.extraPorts.map((ep) => (
-            <button
-              key={ep}
-              type="button"
-              onClick={() => {
-                setTargetInput(String(ep))
-                if (ep === 5353) setProto('both')
-              }}
-              className="rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90 hover:border-emerald-500/40 hover:text-emerald-200"
-            >
-              Use :{ep}{ep === 5353 ? ' (DNS TCP+UDP)' : ''}
-            </button>
-          ))}
+          <span>Extra ports:</span>
+          {item.extraPorts.map((ep) => {
+            const epProto = ep.proto ? normProto(ep.proto) : undefined
+            const suffix = [ep.label, epProto ? protoLabel(epProto) : ''].filter(Boolean).join(' ')
+            return (
+              <button
+                key={`${ep.port}-${ep.proto ?? ''}`}
+                type="button"
+                onClick={() => {
+                  setTargetInput(String(ep.port))
+                  if (epProto) setProto(epProto)
+                }}
+                className="rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90 hover:border-emerald-500/40 hover:text-emerald-200"
+              >
+                Use :{ep.port}
+                {suffix ? ` (${suffix})` : ''}
+              </button>
+            )
+          })}
         </div>
       ) : null}
 
       <p className="mt-1.5 text-[10px] text-zinc-600">
-        Leave public port blank for auto-assign from tunnel-gate. Specific ports (e.g. 53, 5353) require{' '}
-        <span className="font-mono">allowSpecificPorts: true</span> on tunnel-gate. Local bridge{' '}
-        <span className="font-mono">127.0.0.1:{item.bridgePort}</span> stays unchanged.
+        {item.tunnelGateActive
+          ? 'Blank public port auto-assigns from the configured gateway.'
+          : 'Binds directly on the control-plane host.'}
       </p>
 
       {localError ? <p className="mt-2 text-[10px] text-red-400">{localError}</p> : null}
