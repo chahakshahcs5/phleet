@@ -80,7 +80,10 @@ jobs:
       - name: Debug package smoke
         if: failure() && contains(github.event.inputs.tiers || '', 'package')
         run: |
-          sudo aa-status 2>&1 | head -30 || true
+          id
+          ls -ld /home /home/runner /home/runner/work /home/runner/work/phleet /home/runner/work/phleet/phleet
+          sudo aa-status 2>&1 | grep -iE 'maria|mysql|mosq|influx' || true
+          sudo dmesg 2>/dev/null | grep -iE 'apparmor.*(DENIED|audit)' | tail -20 || true
           for d in smoke-work/*; do
             echo "=== $d ==="
             ls -ld "$d" "$d/data" 2>/dev/null || true
