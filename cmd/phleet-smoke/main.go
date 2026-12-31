@@ -28,6 +28,8 @@ func run() int {
 	enginesCSV := flag.String("engines", "", "comma-separated engine IDs (overrides -tiers for catalog; explicit list for device)")
 	excludeCSV := flag.String("exclude", "", "comma-separated engine IDs to exclude")
 	workers := flag.Int("workers", 1, "catalog concurrency (sequential is safest for fixed extra ports)")
+	shard := flag.Int("shard", 0, "1-based catalog shard number (requires -shards)")
+	shards := flag.Int("shards", 1, "split selected catalog engines into this many shards")
 	timeout := flag.Duration("timeout", 180*time.Second, "per-engine timeout (catalog) or provisioning timeout (device)")
 	workdir := flag.String("workdir", "", "catalog work directory (default temp dir)")
 	keep := flag.Bool("keep", false, "keep work directory / created device resources")
@@ -88,6 +90,44 @@ func run() int {
 	}
 
 	include := smoke.ParseSet(*enginesCSV)
+	exclude := smoke.ParseSet(*excludeCSV)
+	if *shards > 1 {
+		if *shard < 1 || *shard > *shards {
+			fmt.Fprintln(os.Stderr, "-shard must be between 1 and -shards")
+			return 2
+		}
+		tiersSet := smoke.ParseSet(*tiers)
+		var candidates []string
+		if len(include) > 0 {
+			for id := range include {
+				if !exclude[id] {
+					candidates = append(candidates, id)
+				}
+			}
+		} else {
+			for _, e := range engines.All() {
+				if exclude[e.ID] {
+					continue
+				}
+				if e.Test != nil {
+					if e.Test.Manual {
+						continue
+					}
+					if len(tiersSet) > 0 && !tiersSet[strings.ToLower(e.Test.Tier)] {
+						continue
+					}
+				}
+				candidates = append(candidates, e.ID)
+			}
+		}
+		sort.Strings(candidates)
+		start := (*shard - 1) * len(candidates) / *shards
+		end := *shard * len(candidates) / *shards
+		include = map[string]bool{}
+		for _, id := range candidates[start:end] {
+			include[id] = true
+		}
+	}
 	if *list {
 		all := engines.All()
 		sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
@@ -107,7 +147,7 @@ func run() int {
 	rep := smoke.RunCatalog(smoke.Options{
 		Tiers:         smoke.ParseSet(*tiers),
 		Include:       include,
-		Exclude:       smoke.ParseSet(*excludeCSV),
+		Exclude:       exclude,
 		IncludeManual: *includeManual,
 		Workers:       *workers,
 		Timeout:       *timeout,
