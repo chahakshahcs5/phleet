@@ -310,6 +310,17 @@ func binaryAvailable(bin string) bool {
 	return false
 }
 
+func cleanupSmokeContainer(p engines.Params) {
+	name := engines.ContainerName(p)
+	for _, rt := range []string{"docker", "podman", "udocker"} {
+		if _, err := exec.LookPath(rt); err != nil {
+			continue
+		}
+		cmd := exec.Command(rt, "rm", "-f", name)
+		_ = cmd.Run()
+	}
+}
+
 func containerRuntimeAvailable() bool {
 	for _, bin := range []string{"docker", "podman", "udocker"} {
 		if _, err := exec.LookPath(bin); err == nil {
@@ -583,6 +594,9 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 			stopTimeout = 10 * time.Second
 		}
 		proc.stop(eng.StopSignal, stopTimeout)
+		if eng.Runtime == "container" {
+			cleanupSmokeContainer(params)
+		}
 	}()
 
 	healthCmd := ""

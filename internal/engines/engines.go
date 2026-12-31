@@ -251,7 +251,7 @@ requirepass "<% .Password %>"
 		Summary:     "Time-series database for metrics and monitoring. HTTP API and InfluxQL, no replication.",
 		Package:     "influxdb",
 		AptPackage:  "influxdb",
-		Binaries:    []string{"influxd", "influx", "tar"},
+		Binaries:    []string{"influxd", "tar"},
 		MinRAMMB:    128,
 		Console:     false,
 		Replication: "none",
@@ -704,13 +704,13 @@ func mariadbInit(p Params) string {
 	return fmt.Sprintf(`set -eu
 mkdir -p %[1]s
 if [ ! -d %[1]s/mysql ]; then
-  mariadb-install-db --datadir=%[1]s --auth-root-authentication-method=normal --skip-test-db
+  mariadb-install-db --defaults-file=/dev/null --datadir=%[1]s --auth-root-authentication-method=normal --skip-test-db
 fi
 `, shq(p.DataDir))
 }
 
 func mariadbRun(p Params) string {
-	return fmt.Sprintf(`exec mariadbd --datadir=%s --port=%d --bind-address=127.0.0.1 \
+	return fmt.Sprintf(`exec mariadbd --no-defaults --datadir=%s --port=%d --bind-address=127.0.0.1 \
 --socket=%s --pid-file=%s --skip-name-resolve --skip-networking=0 \
 --performance-schema=OFF --innodb-buffer-pool-size=64M`,
 		shq(p.DataDir), port(p), shq(p.DataDir+"/mysql.sock"), shq(p.DataDir+"/mariadb.pid"))
@@ -786,12 +786,12 @@ func influxRun(p Params) string {
 }
 
 func influxHealth(p Params) string {
-	return fmt.Sprintf("influx -host 127.0.0.1 -port %d -execute 'SHOW DATABASES' >/dev/null 2>&1", port(p))
+	return fmt.Sprintf("curl -fsS 'http://127.0.0.1:%d/ping' >/dev/null 2>&1", port(p))
 }
 
 func influxPostStart(p Params) string {
-	return fmt.Sprintf("influx -host 127.0.0.1 -port %d -execute %s",
-		port(p), shq(`CREATE DATABASE "`+p.Database+`"`))
+	return fmt.Sprintf("curl -fsS -X POST 'http://127.0.0.1:%d/query' --data-urlencode %s >/dev/null",
+		port(p), shq(`q=CREATE DATABASE "`+p.Database+`"`))
 }
 
 func influxBackup(p Params, dest string) string {

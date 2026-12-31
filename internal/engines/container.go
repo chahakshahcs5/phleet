@@ -2,11 +2,40 @@ package engines
 
 import (
 	"fmt"
+	"hash/fnv"
 	"sort"
 	"strings"
 
 	"phleet/internal/engines/svccatalog"
 )
+
+// ContainerName returns the deterministic container name used for a workload.
+func ContainerName(p Params) string { return containerName(p) }
+
+func containerName(p Params) string {
+	base := strings.TrimSpace(p.Slug)
+	if base == "" {
+		base = strings.TrimSpace(p.AddonID)
+	}
+	if base == "" {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(p.DataDir))
+		base = fmt.Sprintf("dir-%x", h.Sum32())
+	}
+	var b strings.Builder
+	for _, r := range base {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	name := strings.Trim(b.String(), "-.")
+	if name == "" {
+		name = "container"
+	}
+	return "phleet-" + name
+}
 
 // staticBundleInit downloads and extracts a static/WASM web distribution into
 // p.DataDir/www. If the archive wraps everything inside a single top-level
@@ -187,7 +216,7 @@ elif command -v udocker >/dev/null 2>&1; then
     export UDOCKER_USE_PROOT_EXECUTABLE="$(command -v proot)"
   fi
   udocker pull "$IMAGE"
-  NAME="phleet-$(basename %[5]s)"
+  NAME=%[5]s
   udocker rm -f "$NAME" >/dev/null 2>&1 || true
   udocker create --name="$NAME" "$IMAGE"
 elif command -v docker >/dev/null 2>&1; then
@@ -201,7 +230,7 @@ else
   echo "  Standard Linux host:    install docker or podman"
   exit 1
 fi
-`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(p.DataDir), port(p), c.ContainerPort)
+`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)), port(p), c.ContainerPort)
 }
 
 // containerRunScript runs a previously pulled OCI container in the foreground
@@ -254,7 +283,7 @@ IMAGE=%[1]s
 HOST_DATA=%[2]s
 ROOTFS=%[3]s
 MOUNT=%[4]s
-NAME="phleet-$(basename %[5]s)"
+NAME=%[5]s
 mkdir -p "$HOST_DATA"
 if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && [ -d "$ROOTFS" ]; then
   if [ "%[11]d" = "80" ] && [ -f "$ROOTFS/etc/nginx/conf.d/default.conf" ]; then
@@ -282,14 +311,16 @@ if command -v udocker >/dev/null 2>&1; then
   exec udocker run --publish="%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[7]s "$NAME"%[9]s
 fi
 if command -v docker >/dev/null 2>&1; then
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
   exec docker run --rm --name "$NAME" -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[9]s
 fi
 if command -v podman >/dev/null 2>&1; then
+  podman rm -f "$NAME" >/dev/null 2>&1 || true
   exec podman run --rm --name "$NAME" -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[9]s
 fi
 echo "no container runtime found (need ruri/rurima, udocker, docker or podman)"
 exit 1
-`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(p.DataDir),
+`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)),
 		ruriEnv.String(), udockerEnv.String(), dockerEnv.String(), cmdArgs.String(),
 		port(p), cPort, ruriClientEnv.String())
 }
