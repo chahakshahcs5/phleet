@@ -134,6 +134,49 @@ func init() {
 		}
 	}
 
+	registry["ferretdb"] = containerAddon(&Engine{
+		ID:          "ferretdb",
+		Name:        "FerretDB",
+		Kind:        KindDatabase,
+		Summary:     "MongoDB wire-protocol compatible document database backed by SQLite; works on 39-bit phones/udocker where official mongod TCMalloc fails.",
+		Website:     "https://www.ferretdb.com",
+		Source:      "https://github.com/FerretDB/FerretDB",
+		Icon:        "database",
+		Version:     "1.24.2",
+		MinRAMMB:    64,
+		DefaultPort: 27017,
+		StopTimeout: 30,
+	}, &svccatalog.ContainerSpec{
+		Image:         "ferretdb/ferretdb:1.24.2",
+		ContainerPort: 27017,
+		DataMount:     "/state",
+		Env: func(p svccatalog.Params) map[string]string {
+			return map[string]string{
+				"FERRETDB_HANDLER":     "sqlite",
+				"FERRETDB_SQLITE_URL":  "file:/state/",
+				"FERRETDB_STATE_DIR":   "/state",
+				"FERRETDB_LISTEN_ADDR": "127.0.0.1:27017",
+				"FERRETDB_DEBUG_ADDR":  "-",
+				"FERRETDB_TELEMETRY":   "disable",
+			}
+		},
+	})
+	registry["ferretdb"].Env = func(p Params) map[string]string {
+		u := url.URL{
+			Scheme:   "mongodb",
+			Host:     fmt.Sprintf("127.0.0.1:%d", port(p)),
+			Path:     "/" + p.Database,
+			RawQuery: "directConnection=true",
+		}
+		return map[string]string{
+			"MONGODB_URI":      u.String(),
+			"MONGO_URL":        u.String(),
+			"MONGODB_HOST":     "127.0.0.1",
+			"MONGODB_PORT":     strconv.Itoa(port(p)),
+			"MONGODB_DATABASE": p.Database,
+		}
+	}
+
 	registry["clickhouse"] = containerAddon(&Engine{
 		ID:          "clickhouse",
 		Name:        "ClickHouse",

@@ -354,7 +354,8 @@ func containerRunScript(c *svccatalog.ContainerSpec, p Params) string {
 		if dv == "127.0.0.1" && (upperKey == "BIND" || upperKey == "HOST" || strings.Contains(upperKey, "ADDR")) {
 			dv = "0.0.0.0"
 		}
-		if dv == "127.0.0.1:"+strconv.Itoa(port(p)) && (strings.Contains(upperKey, "BIND") || strings.Contains(upperKey, "ADDR") || strings.Contains(upperKey, "LISTEN")) {
+		if (dv == "127.0.0.1:"+strconv.Itoa(port(p)) || dv == "127.0.0.1:"+strconv.Itoa(cPort)) &&
+			(strings.Contains(upperKey, "BIND") || strings.Contains(upperKey, "ADDR") || strings.Contains(upperKey, "LISTEN")) {
 			dv = "0.0.0.0:" + strconv.Itoa(cPort)
 		}
 		fmt.Fprintf(&dockerEnv, " -e %s", shq(k+"="+dv))
