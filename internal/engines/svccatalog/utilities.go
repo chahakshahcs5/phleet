@@ -293,7 +293,7 @@ func init() {
 					return map[string]string{
 						"PORT":        strconv.Itoa(port(p)),
 						"JWT_SECRET":  p.Password,
-						"DB_CLIENT":   "sqlite3",
+						"DB_CLIENT":   "better-sqlite3",
 						"DB_FILENAME": "/var/lib/kutt/data.sqlite",
 						"SITE_NAME":   "phleet links",
 					}
