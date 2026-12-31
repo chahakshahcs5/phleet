@@ -251,23 +251,27 @@ func skipReason(eng *engines.Engine, opts Options) string {
 	if eng.Test.Manual && !opts.IncludeManual && !opts.Include[eng.ID] {
 		return "manual setup required"
 	}
-	if eng.Test.Tier == "container" || eng.Runtime == "container" {
-		return "container runtime tier is verified separately"
-	}
 	for _, req := range eng.Test.Requires {
 		switch req {
 		case "postgres", "redis", "sqlite":
 			return "requires external dependency: " + req
 		case "container-runtime":
-			return "requires container runtime"
+			if !containerRuntimeAvailable() {
+				return "requires container runtime"
+			}
 		case "package-manager":
 			// Not needed if binaries are already available (checked below).
+		}
+	}
+	if eng.Test.Tier == "container" || eng.Runtime == "container" {
+		if !containerRuntimeAvailable() {
+			return "requires container runtime"
 		}
 	}
 	if eng.Test.Tier == "package" || eng.Install == nil {
 		missing := []string{}
 		for _, bin := range eng.Binaries {
-			if _, err := exec.LookPath(bin); err != nil {
+			if !binaryAvailable(bin) {
 				missing = append(missing, bin)
 			}
 		}
@@ -279,6 +283,47 @@ func skipReason(eng *engines.Engine, opts Options) string {
 		return "catalog runtime smoke requires Linux"
 	}
 	return ""
+}
+
+// extraBinDirs returns host directories that package-based engines commonly
+// install into but that are not always present on PATH (Debian/Ubuntu keeps
+// PostgreSQL server binaries versioned under /usr/lib/postgresql).
+func extraBinDirs() []string {
+	postgresDirs, _ := filepath.Glob("/usr/lib/postgresql/*/bin")
+	sort.Strings(postgresDirs)
+	return append(postgresDirs, "/usr/sbin")
+}
+
+func binaryAvailable(bin string) bool {
+	if strings.ContainsRune(bin, filepath.Separator) {
+		_, err := exec.LookPath(bin)
+		return err == nil
+	}
+	if _, err := exec.LookPath(bin); err == nil {
+		return true
+	}
+	for _, dir := range extraBinDirs() {
+		if st, err := os.Stat(filepath.Join(dir, bin)); err == nil && !st.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func containerRuntimeAvailable() bool {
+	for _, bin := range []string{"docker", "podman", "udocker"} {
+		if _, err := exec.LookPath(bin); err == nil {
+			return true
+		}
+	}
+	if os.Geteuid() == 0 {
+		_, errRuri := exec.LookPath("ruri")
+		_, errRurima := exec.LookPath("rurima")
+		if errRuri == nil && errRurima == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // RunCatalog runs selected engines and reports every engine in the manifest
@@ -452,7 +497,9 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 		"PHLEET_STATE_DIR="+state,
 		"DEBIAN_FRONTEND=noninteractive",
 	)
-	pathVal := filepath.Join(state, "bin") + string(os.PathListSeparator) + os.Getenv("PATH")
+	pathParts := append([]string{filepath.Join(state, "bin")}, extraBinDirs()...)
+	pathParts = append(pathParts, os.Getenv("PATH"))
+	pathVal := strings.Join(pathParts, string(os.PathListSeparator))
 	env = append(env, "PATH="+pathVal)
 	processEnv := append(append([]string{}, env...), mapToEnv(plan.Env)...)
 

@@ -19,6 +19,10 @@ on:
         description: Per-engine timeout (Go duration)
         required: false
         default: 180s
+      workers:
+        description: Parallel engines
+        required: false
+        default: "1"
   schedule:
     # Nightly at 02:00 UTC
     - cron: '0 2 * * *'
@@ -40,14 +44,28 @@ jobs:
       - name: Build smoke runner
         run: go build -trimpath -o /tmp/phleet-smoke ./cmd/phleet-smoke
 
+      - name: Install package-tier engines
+        env:
+          TIERS: ${{ github.event.inputs.tiers || 'static,embedded,binary' }}
+        run: |
+          if [[ ",$TIERS," != *",package,"* ]]; then
+            exit 0
+          fi
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            beanstalkd influxdb mariadb-server memcached mosquitto postgresql redis-server
+          PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)"
+          echo "$PG_BIN" >> "$GITHUB_PATH"
+
       - name: Run catalog runtime smoke
         env:
           TIERS: ${{ github.event.inputs.tiers || 'static,embedded,binary' }}
           ENGINES: ${{ github.event.inputs.engines || '' }}
           EXCLUDE: ${{ github.event.inputs.exclude || '' }}
           TIMEOUT: ${{ github.event.inputs.timeout || '180s' }}
+          WORKERS: ${{ github.event.inputs.workers || '1' }}
         run: |
-          args=(-tiers "$TIERS" -workers 1 -timeout "$TIMEOUT" -out runtime-smoke-report.json -keep-failed -workdir smoke-work)
+          args=(-tiers "$TIERS" -workers "$WORKERS" -timeout "$TIMEOUT" -out runtime-smoke-report.json -keep-failed -workdir smoke-work)
           if [ -n "$ENGINES" ]; then args+=(-engines "$ENGINES"); fi
           if [ -n "$EXCLUDE" ]; then args+=(-exclude "$EXCLUDE"); fi
           /tmp/phleet-smoke "${args[@]}"

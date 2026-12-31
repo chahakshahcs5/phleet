@@ -2414,11 +2414,8 @@
     "service": false,
     "ingress": false,
     "test": {
-      "tier": "package",
-      "probe": "tcp",
-      "requires": [
-        "package-manager"
-      ]
+      "tier": "binary",
+      "probe": "tcp"
     },
     "command": "exec ntfy serve --listen-http 127.0.0.1:4100 --cache-file '/data/ntfy/cache.db' --attachment-cache-dir '/data/ntfy/attachments' --base-url http://127.0.0.1:4100",
     "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/v1/health"
@@ -3734,11 +3731,8 @@
     "service": false,
     "ingress": false,
     "test": {
-      "tier": "package",
-      "probe": "tcp",
-      "requires": [
-        "package-manager"
-      ]
+      "tier": "binary",
+      "probe": "tcp"
     },
     "command": "exec victoria-logs -storageDataPath '/data/victorialogs/data' -httpListenAddr 127.0.0.1:4100 -retentionPeriod 30d",
     "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/health"
@@ -3750,11 +3744,8 @@
     "service": false,
     "ingress": false,
     "test": {
-      "tier": "package",
-      "probe": "tcp",
-      "requires": [
-        "package-manager"
-      ]
+      "tier": "binary",
+      "probe": "tcp"
     },
     "command": "exec victoria-metrics -storageDataPath '/data/victoriametrics/data' -httpListenAddr 127.0.0.1:4100 -retentionPeriod 30d",
     "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/health"

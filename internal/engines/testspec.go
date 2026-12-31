@@ -89,7 +89,7 @@ func inferTestSpec(e *Engine) TestSpec {
 	case e.Kind == KindObjectStore:
 		spec.Tier = "binary"
 		spec.Probe = "http"
-	case e.Install != nil && e.Package == "":
+	case e.Install != nil:
 		spec.Tier = "binary"
 		spec.Probe = "tcp"
 	default:
