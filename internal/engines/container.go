@@ -211,7 +211,46 @@ case "$(uname -m)" in
 esac
 if [ "$(id -u)" = "0" ] && command -v rurima >/dev/null 2>&1 && command -v ruri >/dev/null 2>&1; then
   rm -rf "$ROOTFS"
-  rurima pull -d -a "$ARCH" "$IMAGE" "$ROOTFS"
+  RURI_CFG=%[9]s
+  PULL_LOG="$RURI_CFG.pull.log"
+  rurima pull -d -a "$ARCH" "$IMAGE" "$ROOTFS" > "$PULL_LOG" 2>&1 || { cat "$PULL_LOG"; exit 1; }
+  cat "$PULL_LOG"
+  awk -v opts="$RURI_CFG.opts" -v ent="$RURI_CFG.entry" -v cmd="$RURI_CFG.cmd" '
+  function shq(s){ gsub(/\047/, "\047\\\047\047", s); return "\047" s "\047" }
+  function trim(s){ sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+  function tokens(s, f,   n,i,p){ n=split(trim(s), p, /[ \t]+/); for(i=1;i<=n;i++) if(p[i]!="") printf "%%s ", shq(p[i]) > f }
+  BEGIN { printf "" > opts; printf "" > ent; printf "" > cmd; incfg=0; state="" }
+  {
+    line=$0
+    sub(/\015$/, "", line)
+    gsub(/\033\[[0-9;]*[A-Za-z]/, "", line)
+  }
+  /^Config:/ { incfg=1; next }
+  incfg && /^Run with ruri:/ { incfg=0; next }
+  incfg && /^  Workdir:/ { state="wd"; next }
+  incfg && /^  Env:/ { state="env"; next }
+  incfg && /^  Command:/ { state="cmd"; next }
+  incfg && /^  Entrypoint:/ { state="ent"; next }
+  incfg && /^    / {
+    val = substr(line, 5)
+    if (state == "wd") {
+      val = trim(val)
+      if (val != "NULL" && val != "") printf " -W %%s", shq(val) > opts
+    } else if (state == "env") {
+      pos = index(val, " = ")
+      if (pos > 0) {
+        k = trim(substr(val, 1, pos - 1))
+        v = trim(substr(val, pos + 3))
+        printf " -e %%s %%s", shq(k), shq(v) > opts
+      }
+    } else if (state == "cmd") {
+      tokens(val, cmd)
+    } else if (state == "ent") {
+      tokens(val, ent)
+    }
+  }
+  END { close(opts); close(ent); close(cmd) }
+  ' "$PULL_LOG" || true
   mkdir -p "$ROOTFS$MOUNT"
   if %[8]t && [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ] && [ -n "$(ls -A "$ROOTFS$MOUNT" 2>/dev/null)" ]; then
     cp -a "$ROOTFS$MOUNT/." "$HOST_DATA/" 2>/dev/null || true
@@ -259,7 +298,7 @@ else
   echo "  Standard Linux host:    install docker or podman"
   exit 1
 fi
-`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)), port(p), c.ContainerPort, c.SeedData)
+`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)), port(p), c.ContainerPort, c.SeedData, shq(p.DataDir+"/.phleet-ruri"))
 }
 
 // containerRunScript runs a previously pulled OCI container in the foreground
@@ -336,9 +375,27 @@ func containerRunScript(c *svccatalog.ContainerSpec, p Params) string {
 	} else {
 		dockerArgs.WriteString(cmdArgs.String())
 	}
-	var capArgs strings.Builder
+	var capArgs, ruriCapArgs strings.Builder
 	for _, capName := range c.CapAdd {
 		fmt.Fprintf(&capArgs, " --cap-add %s", shq(capName))
+		fmt.Fprintf(&ruriCapArgs, " -k %s", shq("cap_"+strings.ToLower(capName)))
+	}
+	var specEntryExpr, specCmdExpr strings.Builder
+	specOverride := len(c.DockerEntrypoint) > 0 || c.DockerCmd != nil
+	specCmdSet := len(c.Cmd) > 0 || c.DockerCmd != nil
+	if specOverride {
+		for _, arg := range c.DockerEntrypoint {
+			fmt.Fprintf(&specEntryExpr, " %s", shq(arg))
+		}
+		args := c.DockerCmd
+		if args == nil {
+			args = c.Cmd
+		}
+		for _, arg := range args {
+			fmt.Fprintf(&specCmdExpr, " %s", shq(arg))
+		}
+	} else if len(c.Cmd) > 0 {
+		specCmdExpr.WriteString(cmdArgs.String())
 	}
 	// ruri uses host network by default, so loopback bindings match the allocated port.
 	return fmt.Sprintf(`set -eu
@@ -353,7 +410,19 @@ if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && [ -d "$ROOTFS" ]; 
   if [ "%[11]d" = "80" ] && [ -f "$ROOTFS/etc/nginx/conf.d/default.conf" ]; then
     sed -i 's/listen[[:space:]]\+80;/listen 127.0.0.1:%[10]d;/g' "$ROOTFS/etc/nginx/conf.d/default.conf"
   fi
-  exec ruri -m "$HOST_DATA" "$MOUNT"%[6]s "$ROOTFS"%[9]s
+  RURI_CFG=%[16]s
+  IMG_OPTS=""
+  IMG_ENTRY=""
+  IMG_CMD=""
+  if [ -f "$RURI_CFG.opts" ]; then IMG_OPTS="$(cat "$RURI_CFG.opts")"; fi
+  if [ "%[17]t" = "true" ]; then ENTRY=%[18]s; else
+    if [ -f "$RURI_CFG.entry" ]; then ENTRY="$(cat "$RURI_CFG.entry")"; else ENTRY=""; fi
+  fi
+  if [ "%[19]t" = "true" ]; then CMD=%[20]s; else
+    if [ -f "$RURI_CFG.cmd" ]; then CMD="$(cat "$RURI_CFG.cmd")"; else CMD=""; fi
+  fi
+  EVAL_CMD="exec ruri -m \"\$HOST_DATA\" \"\$MOUNT\"%[6]s%[21]s $IMG_OPTS $ENTRY $CMD \"\$ROOTFS\""
+  eval "$EVAL_CMD"
 fi
 if [ -S "${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}" ] && command -v phleet-agent >/dev/null 2>&1; then
   exec phleet-agent ruri-client run --rootfs "$ROOTFS" --data "$HOST_DATA" --mount "$MOUNT" --port %[10]d --cport %[11]d%[12]s%[9]s
@@ -386,5 +455,6 @@ echo "no container runtime found (need ruri/rurima, udocker, docker or podman)"
 exit 1
 `, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)),
 		ruriEnv.String(), udockerEnv.String(), dockerEnv.String(), cmdArgs.String(),
-		port(p), cPort, ruriClientEnv.String(), dockerEntrypoint.String(), dockerArgs.String(), capArgs.String())
+		port(p), cPort, ruriClientEnv.String(), dockerEntrypoint.String(), dockerArgs.String(), capArgs.String(),
+		shq(p.DataDir+"/.phleet-ruri"), specOverride, specEntryExpr.String(), specCmdSet, specCmdExpr.String(), ruriCapArgs.String())
 }
