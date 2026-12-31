@@ -340,6 +340,140 @@ func containerRuntimeAvailable() bool {
 	return false
 }
 
+// smokeHostNetworkContainer picks the same host-network branch as
+// engines/container.go: root ruri/rurima first, then udocker, then Docker/podman.
+func smokeHostNetworkContainer() bool {
+	if os.Geteuid() == 0 {
+		if _, errRuri := exec.LookPath("ruri"); errRuri == nil {
+			if _, errRurima := exec.LookPath("rurima"); errRurima == nil {
+				return true
+			}
+		}
+	}
+	_, errUdocker := exec.LookPath("udocker")
+	return errUdocker == nil
+}
+
+// smokeLoopbackForwarder mirrors the agent's loopbackForwarder for host-network
+// container runtimes (udocker P2 / ruri): if the container listens on
+// ContainerPort rather than the allocated host port, bridge 127.0.0.1:hostPort
+// to 127.0.0.1:containerPort. Docker/podman already publish hostPort via -p.
+type smokeLoopbackForwarder struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	mu     sync.Mutex
+	ln     net.Listener
+	conns  map[net.Conn]struct{}
+}
+
+func startSmokeLoopbackForwarder(hostPort, containerPort int, logf func(string, ...any)) *smokeLoopbackForwarder {
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &smokeLoopbackForwarder{cancel: cancel, done: make(chan struct{}), conns: map[net.Conn]struct{}{}}
+	go func() {
+		defer close(f.done)
+		listenAddr := fmt.Sprintf("127.0.0.1:%d", hostPort)
+		targetAddr := fmt.Sprintf("127.0.0.1:%d", containerPort)
+		ticker := time.NewTicker(200 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			if conn, err := net.DialTimeout("tcp", listenAddr, 100*time.Millisecond); err == nil {
+				_ = conn.Close()
+				return // container or publish already owns hostPort
+			}
+			if conn, err := net.DialTimeout("tcp", targetAddr, 100*time.Millisecond); err == nil {
+				_ = conn.Close()
+				ln, err := net.Listen("tcp", listenAddr)
+				if err == nil {
+					f.mu.Lock()
+					if ctx.Err() != nil {
+						f.mu.Unlock()
+						_ = ln.Close()
+						return
+					}
+					f.ln = ln
+					f.mu.Unlock()
+					if logf != nil {
+						logf("forwarding 127.0.0.1:%d -> 127.0.0.1:%d", hostPort, containerPort)
+					}
+					f.serve(ctx, ln, targetAddr)
+					return
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return f
+}
+
+func (f *smokeLoopbackForwarder) serve(ctx context.Context, ln net.Listener, target string) {
+	for {
+		in, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		f.track(in, true)
+		go func(src net.Conn) {
+			defer f.track(src, false)
+			defer src.Close()
+			dst, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "tcp", target)
+			if err != nil {
+				return
+			}
+			f.track(dst, true)
+			defer f.track(dst, false)
+			defer dst.Close()
+			var wg sync.WaitGroup
+			wg.Add(2)
+			pipe := func(d, s net.Conn) {
+				defer wg.Done()
+				_, _ = io.Copy(d, s)
+				if cw, ok := d.(interface{ CloseWrite() error }); ok {
+					_ = cw.CloseWrite()
+				}
+			}
+			go pipe(src, dst)
+			go pipe(dst, src)
+			wg.Wait()
+		}(in)
+	}
+}
+
+func (f *smokeLoopbackForwarder) track(c net.Conn, add bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if add {
+		f.conns[c] = struct{}{}
+	} else {
+		delete(f.conns, c)
+	}
+}
+
+func (f *smokeLoopbackForwarder) close() {
+	if f == nil {
+		return
+	}
+	f.cancel()
+	f.mu.Lock()
+	ln := f.ln
+	f.ln = nil
+	conns := make([]net.Conn, 0, len(f.conns))
+	for c := range f.conns {
+		conns = append(conns, c)
+	}
+	f.mu.Unlock()
+	if ln != nil {
+		_ = ln.Close()
+	}
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	<-f.done
+}
+
 // RunCatalog runs selected engines and reports every engine in the manifest
 // (unselected engines appear as skipped with a reason).
 func RunCatalog(opts Options) Report {
@@ -591,12 +725,19 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 	if err != nil {
 		return fail("start", err.Error())
 	}
+	var forwarder *smokeLoopbackForwarder
+	if eng.Runtime == "container" && smokeHostNetworkContainer() && eng.ContainerPort > 0 && eng.ContainerPort != params.Port {
+		forwarder = startSmokeLoopbackForwarder(params.Port, eng.ContainerPort, func(format string, args ...any) {
+			logf(format, args...)
+		})
+	}
 	defer func() {
 		stopTimeout := time.Duration(eng.StopTimeout) * time.Second
 		if stopTimeout <= 0 {
 			stopTimeout = 10 * time.Second
 		}
 		proc.stop(eng.StopSignal, stopTimeout)
+		forwarder.close()
 		if eng.Runtime == "container" {
 			cleanupSmokeContainer(params, eng.ContainerImage)
 		}

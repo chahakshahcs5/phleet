@@ -109,7 +109,11 @@ mkdir -p "$BIN"
 if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && command -v rurima >/dev/null 2>&1 && command -v file >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
   exit 0
 fi
-if command -v udocker >/dev/null 2>&1 || command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then
+if command -v udocker >/dev/null 2>&1; then
+  udocker install >/dev/null 2>&1 || true
+  exit 0
+fi
+if command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then
   exit 0
 fi
 if [ "$(id -u)" = "0" ]; then
