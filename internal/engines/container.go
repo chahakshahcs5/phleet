@@ -197,6 +197,7 @@ func containerPullScript(c *svccatalog.ContainerSpec, p Params) string {
 IMAGE=%[1]s
 HOST_DATA=%[2]s
 ROOTFS=%[3]s
+MOUNT=%[4]s
 mkdir -p "$HOST_DATA"
 chmod 0777 "$HOST_DATA" 2>/dev/null || true
 case "$(uname -m)" in
@@ -207,7 +208,10 @@ esac
 if [ "$(id -u)" = "0" ] && command -v rurima >/dev/null 2>&1 && command -v ruri >/dev/null 2>&1; then
   rm -rf "$ROOTFS"
   rurima pull -d -a "$ARCH" "$IMAGE" "$ROOTFS"
-  mkdir -p "$ROOTFS"%[4]s
+  mkdir -p "$ROOTFS$MOUNT"
+  if [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ] && [ -n "$(ls -A "$ROOTFS$MOUNT" 2>/dev/null)" ]; then
+    cp -a "$ROOTFS$MOUNT/." "$HOST_DATA/" 2>/dev/null || true
+  fi
   if [ "%[7]d" = "80" ] && [ -f "$ROOTFS/etc/nginx/conf.d/default.conf" ]; then
     sed -i 's/listen[[:space:]]\+80;/listen 127.0.0.1:%[6]d;/g' "$ROOTFS/etc/nginx/conf.d/default.conf"
   fi
@@ -223,8 +227,22 @@ elif command -v udocker >/dev/null 2>&1; then
   udocker create --name="$NAME" "$IMAGE"
 elif command -v docker >/dev/null 2>&1; then
   docker pull "$IMAGE"
+  if [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ]; then
+    CID="$(docker create "$IMAGE" 2>/dev/null || true)"
+    if [ -n "$CID" ]; then
+      docker cp "$CID:$MOUNT/." "$HOST_DATA/" >/dev/null 2>&1 || true
+      docker rm "$CID" >/dev/null 2>&1 || true
+    fi
+  fi
 elif command -v podman >/dev/null 2>&1; then
   podman pull "$IMAGE"
+  if [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ]; then
+    CID="$(podman create "$IMAGE" 2>/dev/null || true)"
+    if [ -n "$CID" ]; then
+      podman cp "$CID:$MOUNT/." "$HOST_DATA/" >/dev/null 2>&1 || true
+      podman rm "$CID" >/dev/null 2>&1 || true
+    fi
+  fi
 else
   echo "no container runtime found."
   echo "  Rooted Android / Linux: install rurima + ruri (https://github.com/RuriOSS/rurima)"
