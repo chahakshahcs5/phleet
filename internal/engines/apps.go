@@ -109,11 +109,14 @@ func adaptParams(fn func(svccatalog.Params) string) func(Params) string {
 	}
 	return func(p Params) string {
 		return fn(svccatalog.Params{
-			DataDir:  p.DataDir,
-			Port:     p.Port,
-			User:     p.User,
-			Password: p.Password,
-			Options:  p.Options,
+			DataDir:       p.DataDir,
+			Port:          p.Port,
+			User:          p.User,
+			Password:      p.Password,
+			Database:      p.Database,
+			Superuser:     p.Superuser,
+			SuperPassword: p.SuperPassword,
+			Options:       p.Options,
 		})
 	}
 }

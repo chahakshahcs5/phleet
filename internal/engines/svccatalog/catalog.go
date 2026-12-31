@@ -12,10 +12,13 @@ import (
 
 // Params mirrors engines.Params for rendering shell snippets.
 type Params struct {
-	DataDir  string
-	Port     int
-	User     string
-	Password string
+	DataDir       string
+	Port          int
+	User          string
+	Password      string
+	Database      string
+	Superuser     string
+	SuperPassword string
 	// Options carries resolved structured configuration values from the
 	// engine schema.
 	Options map[string]any

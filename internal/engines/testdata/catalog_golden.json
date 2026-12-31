@@ -445,6 +445,23 @@
     }
   },
   {
+    "id": "clickhouse",
+    "name": "ClickHouse",
+    "kind": "timeseries",
+    "service": false,
+    "runtime": "container",
+    "ingress": false,
+    "test": {
+      "tier": "container",
+      "probe": "tcp",
+      "requires": [
+        "container-runtime"
+      ]
+    },
+    "command": "set -eu\nIMAGE='clickhouse/clickhouse-server:26.3'\nHOST_DATA='/data/clickhouse/data'\nROOTFS='/data/clickhouse/rootfs'\nMOUNT='/var/lib/clickhouse'\nNAME='phleet-clickhouse'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"8123\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" -e 'CLICKHOUSE_DB' 'app' -e 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT' '1' -e 'CLICKHOUSE_PASSWORD' 'pw' -e 'CLICKHOUSE_USER' 'default' \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 8123 --env 'CLICKHOUSE_DB=app' --env 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1' --env 'CLICKHOUSE_PASSWORD=pw' --env 'CLICKHOUSE_USER=default'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"8123\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:8123\" -v \"$HOST_DATA:$MOUNT\" --env='CLICKHOUSE_DB=app' --env='CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1' --env='CLICKHOUSE_PASSWORD=pw' --env='CLICKHOUSE_USER=default' \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:8123\" -v \"$HOST_DATA:$MOUNT\" -e 'CLICKHOUSE_DB=app' -e 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1' -e 'CLICKHOUSE_PASSWORD=pw' -e 'CLICKHOUSE_USER=default' \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:8123\" -v \"$HOST_DATA:$MOUNT\" -e 'CLICKHOUSE_DB=app' -e 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1' -e 'CLICKHOUSE_PASSWORD=pw' -e 'CLICKHOUSE_USER=default' \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1",
+    "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/ping"
+  },
+  {
     "id": "cloudbeaver",
     "name": "CloudBeaver",
     "kind": "service",
@@ -612,6 +629,23 @@
       ]
     },
     "command": "set -eu\nIMAGE='coturn/coturn:4.19.2'\nHOST_DATA='/data/coturn/data'\nROOTFS='/data/coturn/rootfs'\nMOUNT='/var/lib/coturn'\nNAME='phleet-coturn'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"3478\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 3478\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"3478\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:3478\" -v \"$HOST_DATA:$MOUNT\" \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:3478\" -v \"$HOST_DATA:$MOUNT\" \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:3478\" -v \"$HOST_DATA:$MOUNT\" \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1"
+  },
+  {
+    "id": "couchdb",
+    "name": "CouchDB",
+    "kind": "database",
+    "service": false,
+    "runtime": "container",
+    "ingress": false,
+    "test": {
+      "tier": "container",
+      "probe": "tcp",
+      "requires": [
+        "container-runtime"
+      ]
+    },
+    "command": "set -eu\nIMAGE='couchdb:3.5.1'\nHOST_DATA='/data/couchdb/data'\nROOTFS='/data/couchdb/rootfs'\nMOUNT='/opt/couchdb/data'\nNAME='phleet-couchdb'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"5984\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" -e 'COUCHDB_PASSWORD' 'superpw' -e 'COUCHDB_USER' 'admin' \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 5984 --env 'COUCHDB_PASSWORD=superpw' --env 'COUCHDB_USER=admin'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"5984\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:5984\" -v \"$HOST_DATA:$MOUNT\" --env='COUCHDB_PASSWORD=superpw' --env='COUCHDB_USER=admin' \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:5984\" -v \"$HOST_DATA:$MOUNT\" -e 'COUCHDB_PASSWORD=superpw' -e 'COUCHDB_USER=admin' \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:5984\" -v \"$HOST_DATA:$MOUNT\" -e 'COUCHDB_PASSWORD=superpw' -e 'COUCHDB_USER=admin' \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1",
+    "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/_up"
   },
   {
     "id": "cronicle",
@@ -2237,6 +2271,22 @@
     "command": "set -eu\nIMAGE='mitmproxy/mitmproxy:12.3.2'\nHOST_DATA='/data/mitmweb/data'\nROOTFS='/data/mitmweb/rootfs'\nMOUNT='/home/mitmproxy/.mitmproxy'\nNAME='phleet-mitmweb'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"8081\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" \"$ROOTFS\" 'mitmweb' '--web-host' '0.0.0.0' '--web-port' '8081'\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 8081 'mitmweb' '--web-host' '0.0.0.0' '--web-port' '8081'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"8081\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:8081\" -v \"$HOST_DATA:$MOUNT\" \"$NAME\" 'mitmweb' '--web-host' '0.0.0.0' '--web-port' '8081'\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" --entrypoint 'mitmweb' -p \"127.0.0.1:4100:8081\" -v \"$HOST_DATA:$MOUNT\" \"$IMAGE\" '--web-host' '0.0.0.0' '--web-port' '8081'\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" --entrypoint 'mitmweb' -p \"127.0.0.1:4100:8081\" -v \"$HOST_DATA:$MOUNT\" \"$IMAGE\" '--web-host' '0.0.0.0' '--web-port' '8081'\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1"
   },
   {
+    "id": "mongodb",
+    "name": "MongoDB",
+    "kind": "database",
+    "service": false,
+    "runtime": "container",
+    "ingress": false,
+    "test": {
+      "tier": "container",
+      "probe": "tcp",
+      "requires": [
+        "container-runtime"
+      ]
+    },
+    "command": "set -eu\nIMAGE='mongo:8.0'\nHOST_DATA='/data/mongodb/data'\nROOTFS='/data/mongodb/rootfs'\nMOUNT='/data/db'\nNAME='phleet-mongodb'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"27017\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" -e 'MONGO_INITDB_DATABASE' 'app' -e 'MONGO_INITDB_ROOT_PASSWORD' 'superpw' -e 'MONGO_INITDB_ROOT_USERNAME' 'admin' \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 27017 --env 'MONGO_INITDB_DATABASE=app' --env 'MONGO_INITDB_ROOT_PASSWORD=superpw' --env 'MONGO_INITDB_ROOT_USERNAME=admin'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"27017\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:27017\" -v \"$HOST_DATA:$MOUNT\" --env='MONGO_INITDB_DATABASE=app' --env='MONGO_INITDB_ROOT_PASSWORD=superpw' --env='MONGO_INITDB_ROOT_USERNAME=admin' \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:27017\" -v \"$HOST_DATA:$MOUNT\" -e 'MONGO_INITDB_DATABASE=app' -e 'MONGO_INITDB_ROOT_PASSWORD=superpw' -e 'MONGO_INITDB_ROOT_USERNAME=admin' \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:27017\" -v \"$HOST_DATA:$MOUNT\" -e 'MONGO_INITDB_DATABASE=app' -e 'MONGO_INITDB_ROOT_PASSWORD=superpw' -e 'MONGO_INITDB_ROOT_USERNAME=admin' \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1"
+  },
+  {
     "id": "mosquitto",
     "name": "Mosquitto",
     "kind": "queue",
@@ -2263,6 +2313,22 @@
         "mode": "0644"
       }
     ]
+  },
+  {
+    "id": "mysql",
+    "name": "MySQL",
+    "kind": "database",
+    "service": false,
+    "runtime": "container",
+    "ingress": false,
+    "test": {
+      "tier": "container",
+      "probe": "tcp",
+      "requires": [
+        "container-runtime"
+      ]
+    },
+    "command": "set -eu\nIMAGE='mysql:8.4'\nHOST_DATA='/data/mysql/data'\nROOTFS='/data/mysql/rootfs'\nMOUNT='/var/lib/mysql'\nNAME='phleet-mysql'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"3306\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" -e 'MYSQL_DATABASE' 'app' -e 'MYSQL_PASSWORD' 'pw' -e 'MYSQL_ROOT_PASSWORD' 'superpw' -e 'MYSQL_USER' 'app' \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 3306 --env 'MYSQL_DATABASE=app' --env 'MYSQL_PASSWORD=pw' --env 'MYSQL_ROOT_PASSWORD=superpw' --env 'MYSQL_USER=app'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"3306\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:3306\" -v \"$HOST_DATA:$MOUNT\" --env='MYSQL_DATABASE=app' --env='MYSQL_PASSWORD=pw' --env='MYSQL_ROOT_PASSWORD=superpw' --env='MYSQL_USER=app' \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:3306\" -v \"$HOST_DATA:$MOUNT\" -e 'MYSQL_DATABASE=app' -e 'MYSQL_PASSWORD=pw' -e 'MYSQL_ROOT_PASSWORD=superpw' -e 'MYSQL_USER=app' \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:3306\" -v \"$HOST_DATA:$MOUNT\" -e 'MYSQL_DATABASE=app' -e 'MYSQL_PASSWORD=pw' -e 'MYSQL_ROOT_PASSWORD=superpw' -e 'MYSQL_USER=app' \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1"
   },
   {
     "id": "nats",
@@ -2934,19 +3000,35 @@
   {
     "id": "qdrant",
     "name": "Qdrant",
-    "kind": "service",
-    "service": true,
+    "kind": "search",
+    "service": false,
     "runtime": "container",
-    "ingress": true,
+    "ingress": false,
     "test": {
       "tier": "container",
-      "probe": "http",
+      "probe": "tcp",
       "requires": [
         "container-runtime"
       ]
     },
-    "command": "set -eu\nIMAGE='qdrant/qdrant:v1.21.0'\nHOST_DATA='/data/qdrant/data'\nROOTFS='/data/qdrant/rootfs'\nMOUNT='/qdrant/storage'\nNAME='phleet-qdrant'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"6333\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 6333\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"6333\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:6333\" -v \"$HOST_DATA:$MOUNT\" \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:6333\" -v \"$HOST_DATA:$MOUNT\" \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:6333\" -v \"$HOST_DATA:$MOUNT\" \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1",
-    "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/healthz"
+    "command": "set -eu\nIMAGE='qdrant/qdrant:v1.21.0'\nHOST_DATA='/data/qdrant/data'\nROOTFS='/data/qdrant/rootfs'\nMOUNT='/qdrant/storage'\nNAME='phleet-qdrant'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"6333\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" -e 'QDRANT__SERVICE__API_KEY' 'pw' \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 6333 --env 'QDRANT__SERVICE__API_KEY=pw'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"6333\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:6333\" -v \"$HOST_DATA:$MOUNT\" --env='QDRANT__SERVICE__API_KEY=pw' \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:6333\" -v \"$HOST_DATA:$MOUNT\" -e 'QDRANT__SERVICE__API_KEY=pw' \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:6333\" -v \"$HOST_DATA:$MOUNT\" -e 'QDRANT__SERVICE__API_KEY=pw' \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1",
+    "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/readyz"
+  },
+  {
+    "id": "rabbitmq",
+    "name": "RabbitMQ",
+    "kind": "queue",
+    "service": false,
+    "runtime": "container",
+    "ingress": false,
+    "test": {
+      "tier": "container",
+      "probe": "tcp",
+      "requires": [
+        "container-runtime"
+      ]
+    },
+    "command": "set -eu\nIMAGE='rabbitmq:4.4.2-alpine'\nHOST_DATA='/data/rabbitmq/data'\nROOTFS='/data/rabbitmq/rootfs'\nMOUNT='/var/lib/rabbitmq'\nNAME='phleet-rabbitmq'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"5672\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" -e 'RABBITMQ_DEFAULT_PASS' 'pw' -e 'RABBITMQ_DEFAULT_USER' 'app' \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 5672 --env 'RABBITMQ_DEFAULT_PASS=pw' --env 'RABBITMQ_DEFAULT_USER=app'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"5672\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:5672\" -v \"$HOST_DATA:$MOUNT\" --env='RABBITMQ_DEFAULT_PASS=pw' --env='RABBITMQ_DEFAULT_USER=app' \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:5672\" -v \"$HOST_DATA:$MOUNT\" -e 'RABBITMQ_DEFAULT_PASS=pw' -e 'RABBITMQ_DEFAULT_USER=app' \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:5672\" -v \"$HOST_DATA:$MOUNT\" -e 'RABBITMQ_DEFAULT_PASS=pw' -e 'RABBITMQ_DEFAULT_USER=app' \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1"
   },
   {
     "id": "radicale",
@@ -3411,6 +3493,19 @@
     "command": "set -eu\nIMAGE='hslr/sun-panel:2.0.2'\nHOST_DATA='/data/sun-panel/data'\nROOTFS='/data/sun-panel/rootfs'\nMOUNT='/app/conf'\nNAME='phleet-sun-panel'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"3002\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 3002\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"3002\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:3002\" -v \"$HOST_DATA:$MOUNT\" \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:3002\" -v \"$HOST_DATA:$MOUNT\" \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:3002\" -v \"$HOST_DATA:$MOUNT\" \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1"
   },
   {
+    "id": "surrealdb",
+    "name": "SurrealDB",
+    "kind": "database",
+    "service": false,
+    "ingress": false,
+    "test": {
+      "tier": "binary",
+      "probe": "tcp"
+    },
+    "command": "exec surreal start --bind 127.0.0.1:4100 --user 'admin' --pass 'superpw' --log warn rocksdb:'/data/surrealdb/data'",
+    "health": "curl -fsS -m 3 -o /dev/null http://127.0.0.1:4100/health"
+  },
+  {
     "id": "svgomg",
     "name": "SVGOMG",
     "kind": "service",
@@ -3682,6 +3777,22 @@
       ]
     },
     "command": "set -eu\nIMAGE='louislam/uptime-kuma:2.5.13'\nHOST_DATA='/data/uptime-kuma/data'\nROOTFS='/data/uptime-kuma/rootfs'\nMOUNT='/app/data'\nNAME='phleet-uptime-kuma'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"3001\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" -e 'UPTIME_KUMA_HOST' '127.0.0.1' -e 'UPTIME_KUMA_PORT' '4100' \"$ROOTFS\"\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 3001 --env 'UPTIME_KUMA_HOST=127.0.0.1' --env 'UPTIME_KUMA_PORT=4100'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"3001\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:3001\" -v \"$HOST_DATA:$MOUNT\" --env='UPTIME_KUMA_HOST=127.0.0.1' --env='UPTIME_KUMA_PORT=4100' \"$NAME\"\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" -p \"127.0.0.1:4100:3001\" -v \"$HOST_DATA:$MOUNT\" -e 'UPTIME_KUMA_HOST=127.0.0.1' -e 'UPTIME_KUMA_PORT=3001' \"$IMAGE\"\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" -p \"127.0.0.1:4100:3001\" -v \"$HOST_DATA:$MOUNT\" -e 'UPTIME_KUMA_HOST=127.0.0.1' -e 'UPTIME_KUMA_PORT=3001' \"$IMAGE\"\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1"
+  },
+  {
+    "id": "valkey",
+    "name": "Valkey",
+    "kind": "cache",
+    "service": false,
+    "runtime": "container",
+    "ingress": false,
+    "test": {
+      "tier": "container",
+      "probe": "tcp",
+      "requires": [
+        "container-runtime"
+      ]
+    },
+    "command": "set -eu\nIMAGE='valkey/valkey:9.2-alpine'\nHOST_DATA='/data/valkey/data'\nROOTFS='/data/valkey/rootfs'\nMOUNT='/data'\nNAME='phleet-valkey'\nmkdir -p \"$HOST_DATA\"\nchmod 0777 \"$HOST_DATA\" 2>/dev/null || true\nif [ \"$(id -u)\" = \"0\" ] && command -v ruri >/dev/null 2>&1 && [ -d \"$ROOTFS\" ]; then\n  if [ \"6379\" = \"80\" ] && [ -f \"$ROOTFS/etc/nginx/conf.d/default.conf\" ]; then\n    sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$ROOTFS/etc/nginx/conf.d/default.conf\"\n  fi\n  exec ruri -m \"$HOST_DATA\" \"$MOUNT\" -e 'VALKEY_PASSWORD' 'pw' \"$ROOTFS\" 'sh' '-c' 'exec valkey-server --dir /data --appendonly yes --requirepass \"$VALKEY_PASSWORD\"'\nfi\nif [ -S \"${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}\" ] && command -v phleet-agent >/dev/null 2>&1; then\n  exec phleet-agent ruri-client run --rootfs \"$ROOTFS\" --data \"$HOST_DATA\" --mount \"$MOUNT\" --port 4100 --cport 6379 --env 'VALKEY_PASSWORD=pw' 'sh' '-c' 'exec valkey-server --dir /data --appendonly yes --requirepass \"$VALKEY_PASSWORD\"'\nfi\nif command -v udocker >/dev/null 2>&1; then\n  # Unset Termux's LD_PRELOAD so libtermux-exec doesn't break Alpine/glibc binaries inside PRoot.\n  unset LD_PRELOAD\n  if command -v proot >/dev/null 2>&1; then\n    export UDOCKER_USE_PROOT_EXECUTABLE=\"$(command -v proot)\"\n  fi\n  udocker setup --execmode=P2 \"$NAME\" >/dev/null 2>&1 || true\n  # Non-root udocker cannot bind privileged port 80; rewrite nginx's default listen port when present.\n  if [ \"6379\" = \"80\" ]; then\n    CID=\"$(udocker ps | awk -v n=\"'$NAME'\" '$0 ~ n {print $1; exit}')\"\n    if [ -n \"$CID\" ] && [ -f \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\" ]; then\n      sed -i 's/listen[[:space:]]\\+80;/listen 127.0.0.1:4100;/g' \"$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf\"\n    fi\n  fi\n  exec udocker run --publish=\"4100:6379\" -v \"$HOST_DATA:$MOUNT\" --env='VALKEY_PASSWORD=pw' \"$NAME\" 'sh' '-c' 'exec valkey-server --dir /data --appendonly yes --requirepass \"$VALKEY_PASSWORD\"'\nfi\nif command -v docker >/dev/null 2>&1; then\n  docker rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec docker run --rm --name \"$NAME\" --entrypoint 'sh' -p \"127.0.0.1:4100:6379\" -v \"$HOST_DATA:$MOUNT\" -e 'VALKEY_PASSWORD=pw' \"$IMAGE\" '-c' 'exec valkey-server --dir /data --appendonly yes --requirepass \"$VALKEY_PASSWORD\"'\nfi\nif command -v podman >/dev/null 2>&1; then\n  podman rm -f \"$NAME\" >/dev/null 2>&1 || true\n  exec podman run --rm --name \"$NAME\" --entrypoint 'sh' -p \"127.0.0.1:4100:6379\" -v \"$HOST_DATA:$MOUNT\" -e 'VALKEY_PASSWORD=pw' \"$IMAGE\" '-c' 'exec valkey-server --dir /data --appendonly yes --requirepass \"$VALKEY_PASSWORD\"'\nfi\necho \"no container runtime found (need ruri/rurima, udocker, docker or podman)\"\nexit 1"
   },
   {
     "id": "vaultwarden",

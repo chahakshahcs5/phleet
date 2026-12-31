@@ -270,10 +270,14 @@ func containerRunScript(c *svccatalog.ContainerSpec, p Params) string {
 	envMap := map[string]string{}
 	if c.Env != nil {
 		for k, v := range c.Env(svccatalog.Params{
-			DataDir:  p.DataDir,
-			Port:     p.Port,
-			User:     p.User,
-			Password: p.Password,
+			DataDir:       p.DataDir,
+			Port:          p.Port,
+			User:          p.User,
+			Password:      p.Password,
+			Database:      p.Database,
+			Superuser:     p.Superuser,
+			SuperPassword: p.SuperPassword,
+			Options:       p.Options,
 		}) {
 			envMap[k] = v
 		}
