@@ -421,7 +421,7 @@ if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && [ -d "$ROOTFS" ]; 
   if [ "%[19]t" = "true" ]; then CMD=%[20]s; else
     if [ -f "$RURI_CFG.cmd" ]; then CMD="$(cat "$RURI_CFG.cmd")"; else CMD=""; fi
   fi
-  EVAL_CMD="exec ruri -m \"\$HOST_DATA\" \"\$MOUNT\"%[6]s%[21]s $IMG_OPTS $ENTRY $CMD \"\$ROOTFS\""
+  EVAL_CMD="exec ruri -m \"\$HOST_DATA\" \"\$MOUNT\"%[6]s%[21]s $IMG_OPTS \"\$ROOTFS\" $ENTRY $CMD"
   eval "$EVAL_CMD"
 fi
 if [ -S "${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}" ] && command -v phleet-agent >/dev/null 2>&1; then

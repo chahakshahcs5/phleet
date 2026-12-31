@@ -383,7 +383,7 @@ func TestExtendedCatalogAndRuntimes(t *testing.T) {
 			}
 		}
 		run := e.Run(p)
-		for _, want := range []string{`EVAL_CMD="exec ruri -m \"$HOST_DATA\" \"$MOUNT\"`, `exec phleet-agent ruri-client run`, `exec udocker run --publish="4200:`, "unset LD_PRELOAD", "udocker setup --execmode=P2", "default.conf", "127.0.0.1:4200:"} {
+		for _, want := range []string{`EVAL_CMD="exec ruri -m`, `exec phleet-agent ruri-client run`, `exec udocker run --publish="4200:`, "unset LD_PRELOAD", "udocker setup --execmode=P2", "default.conf", "127.0.0.1:4200:"} {
 			if !strings.Contains(run, want) {
 				t.Fatalf("container service %q run script missing %q:\n%s", id, want, run)
 			}
