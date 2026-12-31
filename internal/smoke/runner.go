@@ -310,14 +310,17 @@ func binaryAvailable(bin string) bool {
 	return false
 }
 
-func cleanupSmokeContainer(p engines.Params) {
+func cleanupSmokeContainer(p engines.Params, image string) {
 	name := engines.ContainerName(p)
 	for _, rt := range []string{"docker", "podman", "udocker"} {
 		if _, err := exec.LookPath(rt); err != nil {
 			continue
 		}
-		cmd := exec.Command(rt, "rm", "-f", name)
-		_ = cmd.Run()
+		// docker/podman use `rm`, udocker also accepts `rm -f`.
+		_ = exec.Command(rt, "rm", "-f", name).Run()
+		if image != "" && rt != "udocker" {
+			_ = exec.Command(rt, "rmi", "-f", image).Run()
+		}
 	}
 }
 
@@ -595,7 +598,7 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 		}
 		proc.stop(eng.StopSignal, stopTimeout)
 		if eng.Runtime == "container" {
-			cleanupSmokeContainer(params)
+			cleanupSmokeContainer(params, eng.ContainerImage)
 		}
 	}()
 
