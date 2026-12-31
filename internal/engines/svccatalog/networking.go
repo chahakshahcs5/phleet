@@ -1116,6 +1116,19 @@ ports:
 				DataMount:     "/etc/envoy",
 				Cmd:           []string{"-c", "/etc/envoy/envoy.yaml"},
 			},
+			Init: func(p Params) string {
+				return fmt.Sprintf(`cat > %s <<'EOF'
+admin:
+  address:
+    socket_address:
+      address: 0.0.0.0
+      port_value: %d
+static_resources:
+  listeners: []
+  clusters: []
+EOF
+`, shq(p.DataDir+"/data/envoy.yaml"), port(p))
+			},
 		},
 		// --- LAN discovery & Wake-on-LAN ---
 		Spec{

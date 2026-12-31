@@ -83,14 +83,32 @@ func init() {
 				DataMount:     "/var/lib/matrix-conduit",
 				Env: func(p Params) map[string]string {
 					return map[string]string{
-						"CONDUIT_SERVER_NAME":        "localhost",
-						"CONDUIT_DATABASE_BACKEND":   "rocksdb",
-						"CONDUIT_DATABASE_PATH":      "/var/lib/matrix-conduit",
-						"CONDUIT_ADDRESS":            "127.0.0.1",
-						"CONDUIT_PORT":               strconv.Itoa(port(p)),
-						"CONDUIT_ALLOW_REGISTRATION": "true",
+						"CONDUIT_CONFIG":                  "/var/lib/matrix-conduit/conduit.toml",
+						"CONDUIT_SERVER_NAME":             "localhost",
+						"CONDUIT_DATABASE_BACKEND":        "rocksdb",
+						"CONDUIT_DATABASE_PATH":           "/var/lib/matrix-conduit",
+						"CONDUIT_ADDRESS":                 "127.0.0.1",
+						"CONDUIT_PORT":                    strconv.Itoa(port(p)),
+						"CONDUIT_ALLOW_REGISTRATION":      "true",
+						"CONDUIT_ALLOW_FEDERATION":        "false",
+						"CONDUIT_ALLOW_CHECK_FOR_UPDATES": "false",
 					}
 				},
+			},
+			Init: func(p Params) string {
+				return fmt.Sprintf(`cat > %[1]s <<EOF
+[global]
+server_name = "localhost"
+database_backend = "rocksdb"
+database_path = "/var/lib/matrix-conduit"
+address = "127.0.0.1"
+port = %[2]d
+max_request_size = 20000000
+allow_registration = true
+allow_federation = false
+allow_check_for_updates = false
+EOF
+`, shq(p.DataDir+"/data/conduit.toml"), port(p))
 			},
 		},
 		Spec{

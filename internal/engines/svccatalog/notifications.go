@@ -145,7 +145,7 @@ func init() {
 				Image:         "finab/bark-server:v2.4.1",
 				ContainerPort: 8080,
 				DataMount:     "/data",
-				Cmd:           []string{"-addr", "0.0.0.0:8080", "-data", "/data"},
+				Cmd:           []string{"bark-server", "-addr", "0.0.0.0:8080", "-data", "/data"},
 			},
 		},
 	)

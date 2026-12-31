@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"sort"
+	"strconv"
 	"strings"
 
 	"phleet/internal/engines/svccatalog"
@@ -197,6 +198,7 @@ IMAGE=%[1]s
 HOST_DATA=%[2]s
 ROOTFS=%[3]s
 mkdir -p "$HOST_DATA"
+chmod 0777 "$HOST_DATA" 2>/dev/null || true
 case "$(uname -m)" in
   aarch64|arm64) ARCH=arm64 ;;
   x86_64|amd64) ARCH=amd64 ;;
@@ -259,23 +261,35 @@ func containerRunScript(c *svccatalog.ContainerSpec, p Params) string {
 	}
 	sort.Strings(keys)
 
+	cPort := c.ContainerPort
+	if cPort <= 0 {
+		cPort = port(p)
+	}
+
 	var ruriEnv, ruriClientEnv, udockerEnv, dockerEnv strings.Builder
 	for _, k := range keys {
 		v := envMap[k]
 		fmt.Fprintf(&ruriEnv, " -e %s %s", shq(k), shq(v))
 		fmt.Fprintf(&ruriClientEnv, " --env %s", shq(k+"="+v))
 		fmt.Fprintf(&udockerEnv, " --env=%s", shq(k+"="+v))
-		fmt.Fprintf(&dockerEnv, " -e %s", shq(k+"="+v))
+		// ruri/udocker share the host network namespace, so app envs use the
+		// allocated host port and loopback bind address. Docker/podman use a
+		// bridge network: the app must listen on the container port and all
+		// interfaces for the published loopback port to reach it.
+		dv := v
+		upperKey := strings.ToUpper(k)
+		if dv == strconv.Itoa(port(p)) && strings.Contains(upperKey, "PORT") {
+			dv = strconv.Itoa(cPort)
+		}
+		if dv == "127.0.0.1" && (upperKey == "BIND" || upperKey == "HOST" || strings.Contains(upperKey, "ADDR")) {
+			dv = "0.0.0.0"
+		}
+		fmt.Fprintf(&dockerEnv, " -e %s", shq(k+"="+dv))
 	}
 
 	var cmdArgs strings.Builder
 	for _, arg := range c.Cmd {
 		fmt.Fprintf(&cmdArgs, " %s", shq(arg))
-	}
-
-	cPort := c.ContainerPort
-	if cPort <= 0 {
-		cPort = port(p)
 	}
 	// ruri uses host network by default, so loopback bindings match the allocated port.
 	return fmt.Sprintf(`set -eu
@@ -285,6 +299,7 @@ ROOTFS=%[3]s
 MOUNT=%[4]s
 NAME=%[5]s
 mkdir -p "$HOST_DATA"
+chmod 0777 "$HOST_DATA" 2>/dev/null || true
 if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && [ -d "$ROOTFS" ]; then
   if [ "%[11]d" = "80" ] && [ -f "$ROOTFS/etc/nginx/conf.d/default.conf" ]; then
     sed -i 's/listen[[:space:]]\+80;/listen 127.0.0.1:%[10]d;/g' "$ROOTFS/etc/nginx/conf.d/default.conf"

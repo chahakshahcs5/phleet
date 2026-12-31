@@ -81,7 +81,16 @@ func buildService(spec svccatalog.Spec) *Engine {
 		e.ContainerPort = cs.ContainerPort
 		e.Binaries = nil
 		e.Install = func(Params) string { return ContainerRuntimeInstallScript() }
-		e.Init = func(p Params) string { return containerPullScript(cs, p) }
+		customInit := adaptParams(spec.Init)
+		e.Init = func(p Params) string {
+			script := containerPullScript(cs, p)
+			if customInit != nil {
+				if extra := strings.TrimSpace(customInit(p)); extra != "" {
+					script += "\n" + extra
+				}
+			}
+			return script
+		}
 		e.Run = func(p Params) string { return containerRunScript(cs, p) }
 	}
 	if spec.HealthPath != "" {
