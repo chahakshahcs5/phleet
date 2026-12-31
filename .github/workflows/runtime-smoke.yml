@@ -78,19 +78,16 @@ jobs:
           if [ -n "$EXCLUDE" ]; then args+=(-exclude "$EXCLUDE"); fi
           /tmp/phleet-smoke "${args[@]}"
 
-      - name: Debug package smoke
-        if: failure() && contains(github.event.inputs.tiers || '', 'package')
+      - name: Collect smoke logs
+        if: always()
         run: |
-          id
-          ls -ld /home /home/runner /home/runner/work /home/runner/work/phleet /home/runner/work/phleet/phleet
-          sudo aa-status 2>&1 | grep -iE 'maria|mysql|mosq|influx' || true
-          sudo dmesg 2>/dev/null | grep -iE 'apparmor.*(DENIED|audit)' | tail -20 || true
+          rm -rf smoke-logs
+          mkdir -p smoke-logs
           for d in smoke-work/*; do
-            echo "=== $d ==="
-            ls -ld "$d" "$d/data" 2>/dev/null || true
-            ls -la "$d/data" 2>/dev/null | head -20 || true
-            if [ -f "$d/data/mosquitto.conf" ]; then
-              head -c 500 "$d/data/mosquitto.conf"
+            if [ -f "$d/run.log" ]; then
+              mkdir -p "smoke-logs/$(basename "$d")"
+              cp "$d/run.log" "smoke-logs/$(basename "$d")/run.log" 2>/dev/null || \
+                sudo cp "$d/run.log" "smoke-logs/$(basename "$d")/run.log" || true
             fi
           done
 
@@ -101,6 +98,6 @@ jobs:
           name: runtime-smoke-report
           path: |
             runtime-smoke-report.json
-            smoke-work/**/run.log
+            smoke-logs/**/run.log
           if-no-files-found: ignore
           retention-days: 14
