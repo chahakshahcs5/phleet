@@ -682,6 +682,7 @@ ports:
 				Image:         "powerdns/pdns-auth-50:5.0.11",
 				ContainerPort: 8081,
 				DataMount:     "/var/lib/powerdns",
+				SeedData:      true,
 				Env: func(p Params) map[string]string {
 					return map[string]string{
 						"PDNS_AUTH_API_KEY":         p.Password,

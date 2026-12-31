@@ -63,6 +63,10 @@ type ContainerSpec struct {
 	// ruri/udocker. DockerEntrypoint may contain only the executable.
 	DockerEntrypoint []string
 	DockerCmd        []string
+	// SeedData copies the image's data-mount contents into an empty host data
+	// directory (mimicking Docker named-volume seeding) for images that ship a
+	// required pre-initialized file such as PowerDNS's SQLite schema.
+	SeedData bool
 	// Env returns environment variables injected into the container.
 	Env func(Params) map[string]string
 }

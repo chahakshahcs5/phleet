@@ -209,8 +209,9 @@ if [ "$(id -u)" = "0" ] && command -v rurima >/dev/null 2>&1 && command -v ruri 
   rm -rf "$ROOTFS"
   rurima pull -d -a "$ARCH" "$IMAGE" "$ROOTFS"
   mkdir -p "$ROOTFS$MOUNT"
-  if [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ] && [ -n "$(ls -A "$ROOTFS$MOUNT" 2>/dev/null)" ]; then
+  if %[8]t && [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ] && [ -n "$(ls -A "$ROOTFS$MOUNT" 2>/dev/null)" ]; then
     cp -a "$ROOTFS$MOUNT/." "$HOST_DATA/" 2>/dev/null || true
+    chmod -R a+rwX "$HOST_DATA" 2>/dev/null || true
   fi
   if [ "%[7]d" = "80" ] && [ -f "$ROOTFS/etc/nginx/conf.d/default.conf" ]; then
     sed -i 's/listen[[:space:]]\+80;/listen 127.0.0.1:%[6]d;/g' "$ROOTFS/etc/nginx/conf.d/default.conf"
@@ -227,19 +228,23 @@ elif command -v udocker >/dev/null 2>&1; then
   udocker create --name="$NAME" "$IMAGE"
 elif command -v docker >/dev/null 2>&1; then
   docker pull "$IMAGE"
-  if [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ]; then
+  if %[8]t && [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ]; then
     CID="$(docker create "$IMAGE" 2>/dev/null || true)"
     if [ -n "$CID" ]; then
-      docker cp "$CID:$MOUNT/." "$HOST_DATA/" >/dev/null 2>&1 || true
+      if docker cp "$CID:$MOUNT/." "$HOST_DATA/" >/dev/null 2>&1; then
+        chmod -R a+rwX "$HOST_DATA" 2>/dev/null || true
+      fi
       docker rm "$CID" >/dev/null 2>&1 || true
     fi
   fi
 elif command -v podman >/dev/null 2>&1; then
   podman pull "$IMAGE"
-  if [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ]; then
+  if %[8]t && [ -z "$(ls -A "$HOST_DATA" 2>/dev/null)" ]; then
     CID="$(podman create "$IMAGE" 2>/dev/null || true)"
     if [ -n "$CID" ]; then
-      podman cp "$CID:$MOUNT/." "$HOST_DATA/" >/dev/null 2>&1 || true
+      if podman cp "$CID:$MOUNT/." "$HOST_DATA/" >/dev/null 2>&1; then
+        chmod -R a+rwX "$HOST_DATA" 2>/dev/null || true
+      fi
       podman rm "$CID" >/dev/null 2>&1 || true
     fi
   fi
@@ -250,7 +255,7 @@ else
   echo "  Standard Linux host:    install docker or podman"
   exit 1
 fi
-`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)), port(p), c.ContainerPort)
+`, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)), port(p), c.ContainerPort, c.SeedData)
 }
 
 // containerRunScript runs a previously pulled OCI container in the foreground
