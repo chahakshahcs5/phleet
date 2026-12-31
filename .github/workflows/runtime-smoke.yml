@@ -55,10 +55,11 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             beanstalkd influxdb mariadb-server memcached mosquitto postgresql redis-server
           sudo systemctl stop mariadb mosquitto influxdb redis-server postgresql 2>/dev/null || true
-          for profile in /etc/apparmor.d/usr.sbin.mariadbd /etc/apparmor.d/usr.sbin.mysqld \
-            /etc/apparmor.d/usr.sbin.mosquitto /etc/apparmor.d/usr.sbin.influxd; do
+          # Hosted runner images ship AppArmor profiles that confine MariaDB,
+          # Mosquitto and others to /var/lib and /etc; smoke uses temp dirs.
+          for profile in /etc/apparmor.d/*; do
             if [ -f "$profile" ]; then
-              sudo apparmor_parser -R "$profile" || true
+              sudo apparmor_parser -R "$profile" 2>/dev/null || true
             fi
           done
           PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)"
