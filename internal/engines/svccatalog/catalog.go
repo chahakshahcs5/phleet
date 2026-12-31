@@ -67,6 +67,9 @@ type ContainerSpec struct {
 	// directory (mimicking Docker named-volume seeding) for images that ship a
 	// required pre-initialized file such as PowerDNS's SQLite schema.
 	SeedData bool
+	// CapAdd lists Linux capabilities Docker/podman should add (for engines
+	// whose binaries need e.g. NET_RAW/NET_ADMIN).
+	CapAdd []string
 	// Env returns environment variables injected into the container.
 	Env func(Params) map[string]string
 }

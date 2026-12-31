@@ -1241,6 +1241,7 @@ EOF
 				Image:         "jokobsk/netalertx:26.12.0",
 				ContainerPort: 20211,
 				DataMount:     "/data",
+				CapAdd:        []string{"NET_RAW", "NET_ADMIN", "NET_BIND_SERVICE"},
 				Env: func(Params) map[string]string {
 					return map[string]string{
 						"PORT": "20211",

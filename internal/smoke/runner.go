@@ -488,8 +488,8 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 		return fail("setup", "cannot allocate port: "+err.Error())
 	}
 	params := engines.Params{
-		DataDir: dataDir, Port: port, User: "smoke", Password: "smokepass-0123456789", Database: "smoke",
-		Superuser: "smokeadmin", SuperPassword: "smokesuper-0123456789", ReplicaUser: "smokerepl", ReplicaPass: "smokereplpass-0123456789",
+		DataDir: dataDir, Port: port, User: "smoke", Password: "smokepass-0123456789-abcdefghijklmnop", Database: "smoke",
+		Superuser: "smokeadmin", SuperPassword: "smokesuper-0123456789-abcdefghijklmnop", ReplicaUser: "smokerepl", ReplicaPass: "smokereplpass-0123456789-abcdefghijklmnop",
 		Slug: eng.ID, Name: eng.Name, AddonID: "smoke-" + eng.ID,
 	}
 	if eng.Kind == engines.KindFile || eng.Kind == engines.KindAnalytics {

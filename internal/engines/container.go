@@ -328,6 +328,10 @@ func containerRunScript(c *svccatalog.ContainerSpec, p Params) string {
 	} else {
 		dockerArgs.WriteString(cmdArgs.String())
 	}
+	var capArgs strings.Builder
+	for _, capName := range c.CapAdd {
+		fmt.Fprintf(&capArgs, " --cap-add %s", shq(capName))
+	}
 	// ruri uses host network by default, so loopback bindings match the allocated port.
 	return fmt.Sprintf(`set -eu
 IMAGE=%[1]s
@@ -364,15 +368,15 @@ if command -v udocker >/dev/null 2>&1; then
 fi
 if command -v docker >/dev/null 2>&1; then
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  exec docker run --rm --name "$NAME"%[13]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
+  exec docker run --rm --name "$NAME"%[13]s%[15]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
 fi
 if command -v podman >/dev/null 2>&1; then
   podman rm -f "$NAME" >/dev/null 2>&1 || true
-  exec podman run --rm --name "$NAME"%[13]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
+  exec podman run --rm --name "$NAME"%[13]s%[15]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
 fi
 echo "no container runtime found (need ruri/rurima, udocker, docker or podman)"
 exit 1
 `, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)),
 		ruriEnv.String(), udockerEnv.String(), dockerEnv.String(), cmdArgs.String(),
-		port(p), cPort, ruriClientEnv.String(), dockerEntrypoint.String(), dockerArgs.String())
+		port(p), cPort, ruriClientEnv.String(), dockerEntrypoint.String(), dockerArgs.String(), capArgs.String())
 }
