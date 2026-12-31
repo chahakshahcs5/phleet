@@ -98,6 +98,7 @@ func (a *Agent) handleConfigureAddon(spec agentproto.AddonSpec, emit func(agentp
 	next.DataDir = dir
 	next.StopSignal = eng.StopSignal
 	next.StopTimeout = eng.StopTimeout
+	next.Stopped = !wasRunning
 	next.Env = mergeStringMaps(spec.Env, plan.Env)
 	next.Config = spec.Config
 	next.DeployStatus = "starting"

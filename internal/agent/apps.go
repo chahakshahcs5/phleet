@@ -86,6 +86,10 @@ type AppSpec struct {
 	// Config is kept in apps.json so the applied configuration is visible in
 	// backups of the device state and future reconcile loops know what was
 	// last rendered.
+	// Stopped remembers an explicit control-plane stop so an agent restart or
+	// self-update does not bring the workload back up before the control plane
+	// reasserts desired=stopped.
+	Stopped   bool                     `json:"stopped,omitempty"`
 	Config    enginecfg.WorkloadConfig `json:"config,omitempty"`
 	UpdatedAt int64                    `json:"updatedAt"`
 }
@@ -320,6 +324,9 @@ func (a *Agent) restoreApps() {
 	a.appsMu.Unlock()
 	go func() {
 		for i, spec := range specs {
+			if spec.Stopped {
+				continue
+			}
 			if spec.ReleaseDir == "" {
 				continue
 			}
@@ -415,6 +422,7 @@ func (a *Agent) startApp(spec AppSpec) error {
 }
 
 func (a *Agent) startProcess(p *appProcess, spec AppSpec) error {
+	spec.Stopped = false
 	a.stopProcess(p)
 	if err := a.spawnProcess(p, spec); err != nil {
 		return err
@@ -785,6 +793,9 @@ func (a *Agent) stopApp(slug string) error {
 	if p == nil {
 		return fmt.Errorf("app %q is not installed", slug)
 	}
+	p.mu.Lock()
+	p.spec.Stopped = true
+	p.mu.Unlock()
 	a.stopProcess(p)
 	a.saveApps()
 	return nil

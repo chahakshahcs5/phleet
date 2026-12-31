@@ -660,6 +660,9 @@ func (a *Agent) addonControl(req agentproto.AddonControlRequest) error {
 			return p.cmd != nil || spec.Kind == "file"
 		})
 	case "stop":
+		p.mu.Lock()
+		p.spec.Stopped = true
+		p.mu.Unlock()
 		a.stopProcess(p)
 		a.saveApps()
 		return nil
