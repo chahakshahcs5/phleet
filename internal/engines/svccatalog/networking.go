@@ -726,7 +726,7 @@ ports:
 			Init: func(p Params) string {
 				return fmt.Sprintf(`cat > %[1]s <<'EOF'
 server:
-  rundir: /tmp/knot
+  rundir: /tmp
   listen: [ "0.0.0.0@5353" ]
 log:
   - target: stdout
