@@ -77,6 +77,19 @@ jobs:
           if [ -n "$EXCLUDE" ]; then args+=(-exclude "$EXCLUDE"); fi
           /tmp/phleet-smoke "${args[@]}"
 
+      - name: Debug package smoke
+        if: failure() && contains(github.event.inputs.tiers || '', 'package')
+        run: |
+          sudo aa-status 2>&1 | head -30 || true
+          for d in smoke-work/*; do
+            echo "=== $d ==="
+            ls -ld "$d" "$d/data" 2>/dev/null || true
+            ls -la "$d/data" 2>/dev/null | head -20 || true
+            if [ -f "$d/data/mosquitto.conf" ]; then
+              head -c 500 "$d/data/mosquitto.conf"
+            fi
+          done
+
       - name: Upload smoke report
         if: always()
         uses: actions/upload-artifact@v4
