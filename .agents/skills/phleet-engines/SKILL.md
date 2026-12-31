@@ -12,7 +12,7 @@ Use this when adding a new addon/service, changing an existing engine definition
 - `internal/engines/svccatalog/*.go` — declarative **services** (`Spec` registered via `register`). `buildService` sets `Service: true`. Categories: databases, files, media, security, social, networking, automation, etc.
 - `internal/engines/engines.go` — classic **addon** registry entries (`postgres`, `redis`, `mariadb`, `influxdb`, `sqlite`, `rclone`, ...).
 - `internal/engines/services.go` — extra addon engines (`memcached`, `mosquitto`, `nats`, `victoriametrics`, `victorialogs`, `ntfy`, `etcd`, `meilisearch`, `prometheus`, `gitea`, `beanstalkd`, `pocketbase`, `duckdb`).
-- `internal/engines/containeraddons.go` — container-backed addons via `containerAddon(...)` (`mysql`, `mongodb`, `clickhouse`, `rabbitmq`, `valkey`, `qdrant`, `couchdb`, plus static binary `surrealdb`).
+- `internal/engines/containeraddons.go` — container-backed addons via `containerAddon(...)` (`mysql`, `mongodb`, `ferretdb`, `clickhouse`, `rabbitmq`, `valkey`, `qdrant`, `couchdb`, plus static binary `surrealdb`).
 - `internal/engines/apps.go` — `buildService`, `staticInstall`, `treeInstall`, container wiring for svccatalog specs.
 - `internal/engines/container.go` — `containerAddon` runtime scripts, `ContainerSpec` handling, `ContainerName`, env rewrite for Docker/podman, seed/caps behavior.
 - `internal/engines/config.go` + `internal/enginecfg` — schema validation, managed config files, templates (`<% %>`), atomic writes/rollback.
@@ -36,13 +36,15 @@ Use this when adding a new addon/service, changing an existing engine definition
 
 ## ContainerSpec rules and quirks
 
-`svccatalog.ContainerSpec` fields: `Image`, `ContainerPort`, `DataMount`, `Cmd`, `DockerEntrypoint`, `DockerCmd`, `SeedData`, `CapAdd`, `Env`.
+`svccatalog.ContainerSpec` fields: `Image`, `ContainerPort`, `DataMount`, `Cmd`, `DockerEntrypoint`, `DockerCmd`, `SeedData`, `CapAdd`, `User`, `Env`.
 
 - `ContainerPort` is the port the process listens on **inside** the container. Set `DefaultPort` to that port; projects connect through the allocated host port.
 - For Docker/podman bridge networking `containerRunScript` automatically rewrites env values equal to the allocated host port to `ContainerPort` (for keys containing `PORT`) and rewrites loopback bind values (`BIND`/`HOST`/*ADDR*) to `0.0.0.0`; `ruri`/`udocker` keep host-network semantics (allocated host port + `127.0.0.1`). Apps must bind `0.0.0.0` (or the rewritten equivalent) inside Docker to be reachable via `-p 127.0.0.1:host:containerPort`.
 - `Cmd` is Docker-style args appended to the image ENTRYPOINT; `DockerEntrypoint`/`DockerCmd` override entrypoint+args and are now used for Docker/podman **and** ruri (ruri also parses image Workdir/Env/Entrypoint/Cmd from `rurima pull` output into `<dataDir>/.phleet-ruri.*`; udocker uses image config). Examples: `mitmweb` (`DockerEntrypoint: ["mitmweb"]` to bypass the UID-entrypoint), `inadyn` (explicit config path), `valkey` (`sh -c` with env-expanded password), `bark-server` (entrypoint script expects the binary name in Cmd). Avoid putting both an image entrypoint and the same binary in `Cmd` unless the image's Cmd truly includes it; verify on all three runtimes (docker, udocker, ruri).
 - Most images should start with an **empty** host data directory (we `chmod 0777` the mounted data dir first). Do **not** enable `SeedData` unless the image requires pre-seeded files (currently only `powerdns-auth`, which needs its SQLite schema); seeding can break apps that expect an empty writable data dir. Seeded files are made writable recursively.
 - `CapAdd` adds Docker/podman capabilities and is translated to ruri `-k cap_<name>` (e.g. `netalertx` needs `NET_RAW`, `NET_ADMIN`, `NET_BIND_SERVICE`).
+- `User` overrides the image user for runtimes that cannot resolve named `USER user:group` (e.g. `ferretdb` uses `User: "1000:1000"` because udocker P2's proot rejects `ferretdb:ferretdb`); Docker/podman get `--user`, udocker `--user=`, ruri `-E <uid>`.
+- `mongodb` official `mongod` uses TCMalloc requiring a 48-bit VA/1GB aligned mmap, which crashes on Android/Termux `udocker` (39-bit VA). `ferretdb` v1.24.2 with SQLite backend is the MongoDB-wire-compatible fallback; it sets `FERRETDB_HANDLER=sqlite`, `FERRETDB_SQLITE_URL=file:/state/`, debug addr `-`, loopback listen, and maps to local port 27017. When parsing `rurima pull` config, skip `Command: NULL`/`Entrypoint: NULL` (do not pass literal `NULL` to ruri).
 - `ContainerName(p)` = `phleet-<slug>`; smoke runner cleans up containers/images after each engine. Keep engine IDs/slugs unique and sanitized.
 - For non-HTTP addons, leave `Health` as `func(Params) string { return "" }` so the supervisor/smoke runner checks TCP on the mapped host port. For HTTP health use `httpHealth("/path")` (e.g. Qdrant `/readyz`, CouchDB `/_up`, ClickHouse `/ping`, SurrealDB `/health`).
 
