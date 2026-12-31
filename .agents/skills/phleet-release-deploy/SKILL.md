@@ -55,7 +55,9 @@ Get-ChildItem C:\ProgramData\phleet\bin | Select-Object Name,LastWriteTime
 
 - Local service is a SYSTEM scheduled task named `phleetd`, data dir `C:\ProgramData\phleet`, panel `http://127.0.0.1:8080`.
 - Admin/agent tokens live in `C:\ProgramData\phleet\admin_token` / `agent_token` — use them without printing/committing contents.
-- Deploy publishes updated agent binaries/bootstrap into `C:\ProgramData\phleet\bin`; agents self-update from the signed manifest (check every 6h, or trigger Server → Settings → Check for update). Existing service/addon binaries are not auto-upgraded by catalog bumps (see `phleet-engines`).
+- Deploy publishes updated agent binaries/bootstrap into `C:\ProgramData\phleet\bin`; agents self-update from the signed manifest (check every 6h, or trigger `POST /api/servers/update` / Server → Settings → Check for update). For new catalog engine IDs, phones must run the new agent version before creating those addons (`unknown engine <id>` is agent skew). Existing service/addon binaries are not auto-upgraded by catalog bumps (see `phleet-engines`).
+- Agent self-update/restart does not restart explicitly stopped workloads after `6926c4a` (`AppSpec.Stopped`); see `phleet-control-plane`.
+- Container changes require runtime-specific smoke (docker + udocker + ruri) before release; see `phleet-runtime-smoke` and `.github/workflows/runtime-smoke-containers.yml`.
 - `dist\restart-phleetd.ps1` only restarts a manual console instance; prefer `deploy-local-update.ps1` for scheduled task.
 
 ## GitHub release
