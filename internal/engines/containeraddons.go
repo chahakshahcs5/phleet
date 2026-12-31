@@ -150,6 +150,7 @@ func init() {
 		Image:         "ferretdb/ferretdb:1.24.2",
 		ContainerPort: 27017,
 		DataMount:     "/state",
+		User:          "1000:1000",
 		Env: func(p svccatalog.Params) map[string]string {
 			return map[string]string{
 				"FERRETDB_HANDLER":     "sqlite",

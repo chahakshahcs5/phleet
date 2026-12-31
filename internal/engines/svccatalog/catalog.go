@@ -73,6 +73,9 @@ type ContainerSpec struct {
 	// CapAdd lists Linux capabilities Docker/podman should add (for engines
 	// whose binaries need e.g. NET_RAW/NET_ADMIN).
 	CapAdd []string
+	// User overrides the container user (uid[:gid] or name) for runtimes that
+	// cannot resolve a named USER in the image config (e.g. udocker P2).
+	User string
 	// Env returns environment variables injected into the container.
 	Env func(Params) map[string]string
 }

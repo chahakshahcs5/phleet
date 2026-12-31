@@ -233,6 +233,9 @@ if [ "$(id -u)" = "0" ] && command -v rurima >/dev/null 2>&1 && command -v ruri 
   incfg && /^  Entrypoint:/ { state="ent"; next }
   incfg && /^    / {
     val = substr(line, 5)
+    if (state == "cmd" || state == "ent") {
+      if (trim(val) == "NULL") next
+    }
     if (state == "wd") {
       val = trim(val)
       if (val != "NULL" && val != "") printf " -W %%s", shq(val) > opts
@@ -381,6 +384,16 @@ func containerRunScript(c *svccatalog.ContainerSpec, p Params) string {
 		fmt.Fprintf(&capArgs, " --cap-add %s", shq(capName))
 		fmt.Fprintf(&ruriCapArgs, " -k %s", shq("cap_"+strings.ToLower(capName)))
 	}
+	var dockerUserArgs, udockerUserArgs, ruriUserArgs string
+	if u := strings.TrimSpace(c.User); u != "" {
+		dockerUserArgs = " --user " + shq(u)
+		udockerUserArgs = " --user=" + shq(u)
+		ruriUser := u
+		if i := strings.IndexByte(ruriUser, ':'); i >= 0 {
+			ruriUser = ruriUser[:i]
+		}
+		ruriUserArgs = " -E " + shq(ruriUser)
+	}
 	var specEntryExpr, specCmdExpr strings.Builder
 	specOverride := len(c.DockerEntrypoint) > 0 || c.DockerCmd != nil
 	specCmdSet := len(c.Cmd) > 0 || c.DockerCmd != nil
@@ -422,7 +435,7 @@ if [ "$(id -u)" = "0" ] && command -v ruri >/dev/null 2>&1 && [ -d "$ROOTFS" ]; 
   if [ "%[19]t" = "true" ]; then CMD=%[20]s; else
     if [ -f "$RURI_CFG.cmd" ]; then CMD="$(cat "$RURI_CFG.cmd")"; else CMD=""; fi
   fi
-  EVAL_CMD="exec ruri -m \"\$HOST_DATA\" \"\$MOUNT\"%[6]s%[21]s $IMG_OPTS \"\$ROOTFS\" $ENTRY $CMD"
+  EVAL_CMD="exec ruri -m \"\$HOST_DATA\" \"\$MOUNT\"%[6]s%[21]s%[23]s $IMG_OPTS \"\$ROOTFS\" $ENTRY $CMD"
   eval "$EVAL_CMD"
 fi
 if [ -S "${PHLEET_RURID_SOCK:-/run/phleet/rurid.sock}" ] && command -v phleet-agent >/dev/null 2>&1; then
@@ -442,20 +455,21 @@ if command -v udocker >/dev/null 2>&1; then
       sed -i 's/listen[[:space:]]\+80;/listen 127.0.0.1:%[10]d;/g' "$HOME/.udocker/containers/$CID/ROOT/etc/nginx/conf.d/default.conf"
     fi
   fi
-  exec udocker run --publish="%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[7]s "$NAME"%[9]s
+  exec udocker run --publish="%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[7]s%[22]s "$NAME"%[9]s
 fi
 if command -v docker >/dev/null 2>&1; then
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  exec docker run --rm --name "$NAME"%[13]s%[15]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
+  exec docker run --rm --name "$NAME"%[13]s%[15]s%[24]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
 fi
 if command -v podman >/dev/null 2>&1; then
   podman rm -f "$NAME" >/dev/null 2>&1 || true
-  exec podman run --rm --name "$NAME"%[13]s%[15]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
+  exec podman run --rm --name "$NAME"%[13]s%[15]s%[24]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
 fi
 echo "no container runtime found (need ruri/rurima, udocker, docker or podman)"
 exit 1
 `, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)),
 		ruriEnv.String(), udockerEnv.String(), dockerEnv.String(), cmdArgs.String(),
 		port(p), cPort, ruriClientEnv.String(), dockerEntrypoint.String(), dockerArgs.String(), capArgs.String(),
-		shq(p.DataDir+"/.phleet-ruri"), specOverride, specEntryExpr.String(), specCmdSet, specCmdExpr.String(), ruriCapArgs.String())
+		shq(p.DataDir+"/.phleet-ruri"), specOverride, specEntryExpr.String(), specCmdSet, specCmdExpr.String(), ruriCapArgs.String(),
+		udockerUserArgs, ruriUserArgs, dockerUserArgs)
 }
