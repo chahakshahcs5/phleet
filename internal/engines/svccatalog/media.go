@@ -254,7 +254,7 @@ func init() {
 			Website:     "https://github.com/kieraneglin/pinchflat",
 			Source:      "https://github.com/kieraneglin/pinchflat",
 			Icon:        "video",
-			Version:     "v2025.9.26",
+			Version:     "v2025.6.6",
 			Runtime:     "container",
 			MinRAMMB:    160,
 			DefaultPort: 8945,
@@ -265,7 +265,7 @@ func init() {
 				Name: "pinchflat",
 			},
 			Container: &ContainerSpec{
-				Image:         "ghcr.io/kieraneglin/pinchflat:v2025.9.26",
+				Image:         "ghcr.io/kieraneglin/pinchflat:v2025.6.6",
 				ContainerPort: 8945,
 				DataMount:     "/config",
 			},

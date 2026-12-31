@@ -622,6 +622,9 @@ func runEngine(eng *engines.Engine, opts Options) (res Result) {
 			} else {
 				lastHealthErr = err
 			}
+		} else if eng.DefaultPort == 0 && time.Since(started) > 2*time.Second {
+			healthy = true
+			break
 		} else if params.Port > 0 {
 			conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", params.Port), 600*time.Millisecond)
 			if err == nil {

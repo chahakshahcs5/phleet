@@ -723,6 +723,28 @@ ports:
 				DataMount:     "/config",
 				Cmd:           []string{"knotd", "-c", "/config/knot.conf"},
 			},
+			Init: func(p Params) string {
+				return fmt.Sprintf(`cat > %[1]s <<'EOF'
+server:
+  rundir: /tmp/knot
+  listen: [ "0.0.0.0@5353" ]
+log:
+  - target: stdout
+    any: info
+zone:
+  - domain: example.com
+    storage: /config
+    file: example.com.zone
+EOF
+cat > %[2]s <<'EOF'
+$ORIGIN example.com.
+$TTL 3600
+@ IN SOA ns.example.com. admin.example.com. (1 3600 600 86400 3600)
+@ IN NS ns.example.com.
+ns IN A 127.0.0.1
+EOF
+`, shq(p.DataDir+"/data/knot.conf"), shq(p.DataDir+"/data/example.com.zone"))
+			},
 		},
 		Spec{
 			ID:          "bind9",
@@ -836,9 +858,29 @@ ports:
 				Name: "inadyn",
 			},
 			Container: &ContainerSpec{
-				Image:         "troglobit/inadyn:v2.13.0",
-				ContainerPort: 8080,
-				DataMount:     "/etc/inadyn",
+				Image:            "troglobit/inadyn:v2.13.0",
+				ContainerPort:    8080,
+				DataMount:        "/etc/inadyn",
+				Cmd:              []string{"/usr/sbin/inadyn", "--foreground", "--config", "/etc/inadyn/inadyn.conf"},
+				DockerEntrypoint: []string{"/usr/sbin/inadyn"},
+				DockerCmd:        []string{"--foreground", "--config", "/etc/inadyn/inadyn.conf"},
+			},
+			Init: func(p Params) string {
+				return fmt.Sprintf(`cat > %s <<'EOF'
+period = 300
+custom local {
+    username = user
+    password = pass
+    checkip-server = 127.0.0.1
+    checkip-path = /
+    checkip-ssl = false
+    ddns-server = 127.0.0.1
+    ddns-path = "/update?hostname=%%h"
+    ssl = false
+    hostname = example.com
+}
+EOF
+`, shq(p.DataDir+"/data/inadyn.conf"))
 			},
 		},
 		// --- Tunnels ---
@@ -1039,6 +1081,21 @@ ports:
 				Image:         "haproxy:2.8.35-alpine",
 				ContainerPort: 8080,
 				DataMount:     "/usr/local/etc/haproxy",
+			},
+			Init: func(p Params) string {
+				return fmt.Sprintf(`cat > %s <<'EOF'
+global
+    log stdout format raw local0
+defaults
+    mode http
+    timeout connect 5s
+    timeout client 30s
+    timeout server 30s
+frontend health
+    bind *:8080
+    http-request return status 200 content-type text/plain string ok
+EOF
+`, shq(p.DataDir+"/data/haproxy.cfg"))
 			},
 		},
 		Spec{
@@ -1411,10 +1468,12 @@ EOF
 				Name: "mitmweb",
 			},
 			Container: &ContainerSpec{
-				Image:         "mitmproxy/mitmproxy:12.3.2",
-				ContainerPort: 8081,
-				DataMount:     "/home/mitmproxy/.mitmproxy",
-				Cmd:           []string{"mitmweb", "--web-host", "0.0.0.0", "--web-port", "8081"},
+				Image:            "mitmproxy/mitmproxy:12.3.2",
+				ContainerPort:    8081,
+				DataMount:        "/home/mitmproxy/.mitmproxy",
+				Cmd:              []string{"mitmweb", "--web-host", "0.0.0.0", "--web-port", "8081"},
+				DockerEntrypoint: []string{"mitmweb"},
+				DockerCmd:        []string{"--web-host", "0.0.0.0", "--web-port", "8081"},
 			},
 		},
 		// --- SSH bastions & web terminals ---

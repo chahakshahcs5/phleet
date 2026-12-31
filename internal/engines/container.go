@@ -284,12 +284,26 @@ func containerRunScript(c *svccatalog.ContainerSpec, p Params) string {
 		if dv == "127.0.0.1" && (upperKey == "BIND" || upperKey == "HOST" || strings.Contains(upperKey, "ADDR")) {
 			dv = "0.0.0.0"
 		}
+		if dv == "127.0.0.1:"+strconv.Itoa(port(p)) && (strings.Contains(upperKey, "BIND") || strings.Contains(upperKey, "ADDR") || strings.Contains(upperKey, "LISTEN")) {
+			dv = "0.0.0.0:" + strconv.Itoa(cPort)
+		}
 		fmt.Fprintf(&dockerEnv, " -e %s", shq(k+"="+dv))
 	}
 
 	var cmdArgs strings.Builder
 	for _, arg := range c.Cmd {
 		fmt.Fprintf(&cmdArgs, " %s", shq(arg))
+	}
+	var dockerEntrypoint, dockerArgs strings.Builder
+	if len(c.DockerEntrypoint) > 0 {
+		fmt.Fprintf(&dockerEntrypoint, " --entrypoint %s", shq(c.DockerEntrypoint[0]))
+	}
+	if c.DockerCmd != nil {
+		for _, arg := range c.DockerCmd {
+			fmt.Fprintf(&dockerArgs, " %s", shq(arg))
+		}
+	} else {
+		dockerArgs.WriteString(cmdArgs.String())
 	}
 	// ruri uses host network by default, so loopback bindings match the allocated port.
 	return fmt.Sprintf(`set -eu
@@ -327,15 +341,15 @@ if command -v udocker >/dev/null 2>&1; then
 fi
 if command -v docker >/dev/null 2>&1; then
   docker rm -f "$NAME" >/dev/null 2>&1 || true
-  exec docker run --rm --name "$NAME" -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[9]s
+  exec docker run --rm --name "$NAME"%[13]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
 fi
 if command -v podman >/dev/null 2>&1; then
   podman rm -f "$NAME" >/dev/null 2>&1 || true
-  exec podman run --rm --name "$NAME" -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[9]s
+  exec podman run --rm --name "$NAME"%[13]s -p "127.0.0.1:%[10]d:%[11]d" -v "$HOST_DATA:$MOUNT"%[8]s "$IMAGE"%[14]s
 fi
 echo "no container runtime found (need ruri/rurima, udocker, docker or podman)"
 exit 1
 `, shq(c.Image), shq(hostData), shq(rootfs), shq(dataMount), shq(containerName(p)),
 		ruriEnv.String(), udockerEnv.String(), dockerEnv.String(), cmdArgs.String(),
-		port(p), cPort, ruriClientEnv.String())
+		port(p), cPort, ruriClientEnv.String(), dockerEntrypoint.String(), dockerArgs.String())
 }

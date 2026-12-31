@@ -58,6 +58,11 @@ type ContainerSpec struct {
 	DataMount string
 	// Cmd optionally overrides the image command/entrypoint arguments.
 	Cmd []string
+	// DockerEntrypoint/DockerCmd override the image entrypoint and command for
+	// Docker/podman (which honor image ENTRYPOINT), while Cmd stays usable for
+	// ruri/udocker. DockerEntrypoint may contain only the executable.
+	DockerEntrypoint []string
+	DockerCmd        []string
 	// Env returns environment variables injected into the container.
 	Env func(Params) map[string]string
 }
